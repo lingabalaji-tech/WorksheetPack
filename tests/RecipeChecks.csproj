@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="Integration/**/*.cs" />
     <Compile Include="../src/Api/Recipe.cs" Link="Recipe.cs" />
   </ItemGroup>
 </Project>

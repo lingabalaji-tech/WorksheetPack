@@ -16,8 +16,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Test clean clone and fast-forward sync
+        shell: pwsh
+        run: |
+          ./tools/Sync-WorksheetPack.ps1 -Root $env:RUNNER_TEMP
+          ./tools/Sync-WorksheetPack.ps1 -Root $env:RUNNER_TEMP
       - run: dotnet run --project tests -c Release
       - run: dotnet build src/Api -c Release
+      - name: Check SQL Server schema generation
+        run: |
+          ConnectionStrings__WorksheetPack='Server=localhost;Database=WorksheetPack;Integrated Security=True' dotnet src/Api/bin/Release/net10.0/Api.dll --schema > "$RUNNER_TEMP/schema.sql"
+          grep -q 'CREATE TABLE \[Downloads\]' "$RUNNER_TEMP/schema.sql"
+      - name: Relational API tests
+        run: |
+          dotnet new sln -n WorksheetPack --format sln
+          dotnet sln WorksheetPack.sln add src/Api/Api.csproj tests/Integration/Integration.csproj
+          dotnet test tests/Integration -c Release
       - name: Exercise the API without SQL Server
         shell: bash
         run: |

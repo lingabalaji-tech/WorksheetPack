@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WorksheetPack · Subject studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#252443;background:#f6f6fc;font:16px/1.5 system-ui,sans-serif}
+header,article,aside,details,dialog{background:white;border:1px solid #e3e2f0;border-radius:18px}
+header{border-radius:0}nav,main{width:min(1050px,92%);margin:auto}nav,summary,.row,.steps{display:flex;align-items:center;justify-content:space-between;gap:10px}
+nav{padding:16px 0;flex-wrap:wrap}strong{font-size:21px;letter-spacing:-.7px}strong span{background:#6746dc;color:white;padding:4px 9px;border-radius:9px}
+main{display:grid;grid-template-columns:1fr 330px;gap:26px;padding:35px 0 100px}h1,h2,p{margin:0 0 10px}h1{letter-spacing:-1.4px;line-height:1.2}p,small{color:#62647f}article,aside,dialog{padding:20px}article{background:#eae5ff;margin-top:24px}article summary{font-size:20px}details{margin-top:10px;overflow:hidden}article>details{background:transparent;border:0;margin:0}article>details>summary{padding:0 0 6px}details details summary{font-size:16px}
+summary{cursor:pointer;font-weight:650;padding:15px;list-style:none}summary:after{content:'+';font-size:21px}details[open]>summary:after{content:'−'}summary b{margin-left:auto;background:#f2eeff;color:#5532bc;padding:2px 10px;border-radius:10px;font-size:14px}
+.row{flex-wrap:wrap}.topic{padding:0 15px 15px}.steps{font-variant-numeric:tabular-nums}
+select,button{font:inherit;color:inherit;background:white;border:1px solid #dcdbec;border-radius:10px;padding:8px;cursor:pointer}button{font-weight:650;min-width:40px}button:disabled{opacity:.45;cursor:default}:focus-visible{outline:3px solid #dd8212;outline-offset:-3px}
+aside{align-self:start;position:sticky;top:15px}aside .row{margin:12px 0}progress{width:100%;accent-color:#6846df}.primary{background:#6039d6;color:white;width:100%;margin:14px 0;padding:13px}dialog{width:min(410px,94%);color:inherit}dialog::backdrop{background:#22223e66}#bar{display:none}label{display:block}#list{font-size:14px}#list button{min-width:30px;padding:4px}#list .steps{gap:5px}
+@media(max-width:760px){main{display:block;padding-top:25px}aside{margin-top:16px;position:static}article{padding:12px}#bar{display:block;position:fixed;bottom:0;left:4%;width:92%;box-shadow:0 4px 16px #33226633}h1{font-size:27px}}
+</style>
+<header><nav><strong><span>W</span> WorksheetPack</strong><small>Subject studio · Design preview</small></nav></header>
+<main><section><h1>What shall we practise?</h1><p>Class 4 · Open a topic to change your daily mix.</p>
+<article><details open><summary>✦ &nbsp; Maths <b id="math"></b></summary><div id="topics"></div></details></article>
+</section><aside id="pack"><div class="row"><h2>Your pack</h2><button id="clear">Clear</button></div>
+<progress max="20" value="8"></progress><div id="total" aria-live="polite"></div><div id="list"></div>
+<label class="row">Practice days<select id="days"><option>1</option><option>3</option><option>5</option><option selected>7</option></select></label>
+<label class="row">Difficulty<select id="level"><option>Easy</option><option selected>Medium</option><option>Hard</option></select></label>
+<label><input type="checkbox" id="keys" checked> Include answer keys</label>
+<button class="primary" id="preview">Review pack</button><small>Free · One day with up to 10 questions. Weekly · ₹19 once. Plus · ₹49 monthly.</small></aside></main>
+<button class="primary" id="bar"></button>
+<dialog aria-labelledby="title"><h2 id="title">Your practice plan</h2><p id="result"></p><div id="recipe"></div><p id="free"></p><small>Concept only. No download or payment.</small><form method="dialog"><button class="primary">Back to builder</button></form></dialog>
+<script>
+const $=id=>document.getElementById(id)
+const names=['Arithmetic','Fractions','Maths stories','Mental maths','Money','Time'], counts=[4,2,2,0,0,0]
+const samples=['7 × 6 = ?','What is half of 18?','A bag holds 8 apples. How many in 3 bags?','34 + 19 = ?','₹50 − ₹18 = ?','How many minutes in 2 hours?']
+function steps(i){return '<div class="steps"><button data-i="'+i+'" data-d="-1" aria-label="Remove one '+names[i]+'">−</button><output data-v="'+i+'"></output><button data-i="'+i+'" data-d="1" aria-label="Add one '+names[i]+'">+</button></div>'}
+$('topics').innerHTML=names.map((n,i)=>'<details '+(i===0?'open':'')+'><summary>'+n+'<b data-v="'+i+'"></b></summary><div class="topic"><p id="sample'+i+'">'+samples[i]+'</p><div class="row">'+(i===0?'<label>Table <select id="table">'+Array.from({length:12},(_,j)=>'<option '+(j===6?'selected':'')+'>'+(j+1)+'</option>').join('')+'</select></label>':'Per day')+steps(i)+'</div></div></details>').join('')
+$('list').innerHTML=names.map((n,i)=>'<div class="row">'+n+steps(i)+'</div>').join('')
+function update(){
+ const n=counts.reduce((a,b)=>a+b,0),days=Number($('days').value)
+ document.querySelectorAll('[data-v]').forEach(el=>el.textContent=counts[el.dataset.v])
+ document.querySelectorAll('[data-i]').forEach(el=>el.disabled=el.dataset.d==='1'?n>=20:!counts[el.dataset.i])
+ counts.forEach((c,i)=>$('list').children[i].style.display=c?'flex':'none')
+ $('math').textContent=n+' per day'
+ $('sample0').textContent=$('table').value+' × 6 = ?'
+ $('total').textContent=n+' of 20 per day · '+n*days+' total'
+ $('bar').textContent='Your pack · '+n*days+' questions ↑'
+ document.querySelector('progress').value=n
+ $('preview').disabled=!n
+ $('result').textContent=days+' days × '+n+' questions = '+days*n+' · '+$('level').value+($('keys').checked?' · With answers':' · Student only')
+ $('recipe').textContent=names.map((name,i)=>counts[i]?counts[i]+' '+(i?name:'table of '+$('table').value):'').filter(Boolean).join(' + ')+' per day'
+ $('free').textContent='Free copy · Day 1 with '+Math.min(n,10)+' questions'
+}
+document.addEventListener('click',e=>{const {i,d}=e.target.dataset;if(d){counts[i]+=Number(d);update()}})
+document.addEventListener('change',update)
+$('clear').onclick=()=>{counts.fill(0);update()}
+$('preview').onclick=()=>document.querySelector('dialog').showModal()
+$('bar').onclick=()=>$('pack').scrollIntoView()
+update()
+</script></html>

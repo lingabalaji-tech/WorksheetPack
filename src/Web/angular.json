@@ -15,11 +15,17 @@
             "browser": "src/main.ts",
             "index": "src/index.html",
             "tsConfig": "tsconfig.json",
+            "assets": [{"glob":"{logo.svg,font-license.txt}","input":"src","output":"/"}],
             "styles": [
+              "src/sumkit.css",
               "src/styles.css"
             ],
             "outputPath": "dist/studio",
             "outputHashing": "all",
+            "optimization": {
+              "scripts": true,
+              "styles": { "minify": true, "inlineCritical": false }
+            },
             "budgets": [
               {
                 "type": "initial",

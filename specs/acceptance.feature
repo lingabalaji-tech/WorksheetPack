@@ -3,14 +3,14 @@ Feature: WorksheetPack launch criteria
   Scenario: UX01 Build a mixed Class 4 week
     Given Maths is open for Class 4
     When I add 4 table-7 questions, 2 fractions and 2 maths stories
-    And I collapse arithmetic and select 7 days
+    And I select 7 days
     Then the summary shows 8 per day and 56 in total
-    And reopening arithmetic preserves its count and table
+    And returning to Mixed pack preserves its counts and table
 
   Scenario: UX02 Accessible changes
     Given a 320 pixel viewport and keyboard navigation
-    When I expand two topics and change their counts
-    Then both topics remain open and the updated total is announced
+    When I change two topic counts in Mixed pack
+    Then both counts remain visible and the updated total is announced
     And the preview action is reachable without horizontal scrolling
 
   Scenario: GEN01 Determinism and privacy
@@ -33,7 +33,7 @@ Feature: WorksheetPack launch criteria
     And retrying the winning pack after a lost response with different keys costs zero
 
   Scenario: EXP02 Render failure and downgrade
-    Given I have ten locally saved Plus packs
+    Given I have ten Plus packs saved to my account
     When rendering fails before authorization
     Then no credit is consumed
     And after expiry all saves open but new saves above the free cap are blocked
@@ -114,3 +114,25 @@ Feature: WorksheetPack launch criteria
     When deployment is requested
     Then the owner receives the cost breakdown before any resources are provisioned
     And unapproved deployment remains blocked
+
+  Scenario: EXP03 Free download dialog
+    Given a guest already used the daily credit
+    When they request a different worksheet
+    Then Unlock free copy is disabled with the midnight IST reset
+    And Upgrade and Close are the only other actions
+    And reopening the original worksheet remains free
+
+  Scenario: LIB01 Dedicated saved library
+    Given an adult saved a seeded pack
+    When they open Saved packs
+    Then only the library and New pack appear below navigation
+    And Open restores the saved questions
+    And Fresh week changes the seed without modifying the original
+    And Delete requires confirmation
+
+  Scenario: ACC02 Guest upgrade and identity
+    Given a guest is building a worksheet
+    When they choose Upgrade and sign in with a username, email or configured provider
+    Then Plans opens with the draft preserved and no charge
+    And My profile shows the current plan and Sign out
+    And signing out hides signed-in saves without deleting them

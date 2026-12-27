@@ -1,77 +1,108 @@
-<section class="account">
-  <div class="row"><h2>Workbooks &amp; account</h2><button (click)="reload()">Refresh status</button></div>
-  <p role="status">{{message()}}</p>
-  <details>
-    <summary>Practise online · {{page().length}} questions today</summary>
-    <p>Answers stay in this browser. No credits needed.</p>
-    <div class="actions">
-      @for(items of practice();track $index){
-        <button [disabled]="day()===$index" (click)="selectDay($index)">Day {{$index+1}}</button>
-      }
-      <button (click)="seed.set(fresh())">Shuffle</button>
+@if(section()==='saved'){
+  <section class="wrap library">
+    <div class="headline">
+      <div><h1>Saved packs</h1><p>{{session()?.signed?'Saved to your account.':'Saved in this browser.'}} Open a pack or make a fresh week with the same settings.</p></div>
+      <button class="btn primary" (click)="newPack.emit()"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg> New pack</button>
     </div>
-    @for(item of page();track item){
-      <label>{{item.prompt}}<input type="number" [(ngModel)]="answers[$index]" inputmode="numeric"></label>
-      @if(answers[$index]!=null){<span role="status">{{+answers[$index]===item.answer?'Correct!':'Try again'}}</span>}
+    @for(pack of saves();track pack;let i=$index){
+      <article class="panel libraryItem">
+        <div><h3>Class {{pack.recipe.grade}} – {{topicName(pack.recipe)}} {{i+1}}</h3>
+        <p>Class {{pack.recipe.grade}} · {{topicName(pack.recipe)}} · {{pack.recipe.difficulty}} · {{pack.recipe.days}} {{pack.recipe.days===1?'day':'days'}} · {{size(pack.recipe)}} questions per sheet</p></div>
+        <div class="libraryActions">
+          <button class="btn" (click)="open(i)">Open</button>
+          <button class="btn primary" (click)="open(i,true)">Fresh week</button>
+          <button class="btn" [disabled]="pending()" (click)="confirmDelete(pack)">Delete</button>
+        </div>
+      </article>
+    }@empty{<div class="panel empty">{{pending()?'Loading packs…':'No saved packs yet. Choose Save pack in the builder to keep one here.'}}</div>}
+    @if(libraryError()){<p role="alert">{{libraryError()}}</p>}
+  </section>
+} @else if((section()==='signin'||section()==='upgrade'||section()==='account') && !session()?.signed){
+  <section class="panel login">
+    <h1>{{mfa()?'Verify your sign-in':registering()?'Create account':'Sign in'}}</h1>
+    <p>{{section()==='upgrade'?'Sign in to choose your plan and keep your packs across devices.':'Use your adult WorksheetPack account.'}}</p>
+    @if(!session()){
+      <p role="status">{{pending()?'Checking your session…':message()}}</p>
+      <button class="btn" [disabled]="pending()" (click)="reload()">Retry</button>
+    }@else{
+      <form (ngSubmit)="auth(mfa()?'mfa':registering()?'register':'login')">
+        @if(mfa()){
+          <label>Authenticator code<input name="code" [(ngModel)]="code" autocomplete="one-time-code" required></label>
+          <button class="btn primary" type="submit" [disabled]="pending()">Verify</button>
+          <button type="button" class="textLink" (click)="auth('recovery')">Use recovery code</button>
+        }@else{
+          @if(registering()){
+            <label>Username (optional)<input name="username" [(ngModel)]="username" autocomplete="username" minlength="3" maxlength="32" pattern="[a-zA-Z0-9_.\-]+"></label>
+            <label>Email<input name="email" type="email" [(ngModel)]="email" autocomplete="email" required></label>
+          }@else{
+            <label>Username or email<input name="login" [(ngModel)]="email" autocomplete="username" required></label>
+          }
+          <label>Password<input type="password" name="password" [autocomplete]="registering()?'new-password':'current-password'" [(ngModel)]="password" required></label>
+          @if(registering()){<small>Use 3–32 letters, numbers, dots, dashes or underscores for your username. Your password needs at least 12 characters including upper and lower case, a number and a symbol.</small>}
+          <button class="btn primary" [disabled]="pending() || !email.trim() || !password" type="submit">{{registering()?'Register':'Sign in'}}</button>
+        }
+      </form>
+      @if(!mfa()){
+        <div class="separator">or</div>
+        @for(provider of ['Google','Facebook'];track provider){
+          <form method="post" ngNoForm [attr.action]="'/api/v1/social/start/'+provider+'?next='+(section()==='upgrade'?'pricing':'account')">
+            <input type="hidden" name="__RequestVerificationToken" [value]="session()?.token">
+            <button class="btn" type="submit" [disabled]="pending() || !session()?.providers?.includes(provider)">Continue with {{provider}}</button>
+          </form>
+        }
+        @if(!session()?.providers?.length){<small>Social sign-in is unavailable on this server.</small>}
+        <button class="textLink" (click)="registering.set(!registering());password='';message.set('')">{{registering()?'Already registered? Sign in':'Create account'}}</button>
+      }
+      <p role="status">{{message()}}</p>
     }
-  </details>
-  <details><summary>Saved on this device · {{saves().length}} of {{available()}}</summary>
-    <button [disabled]="saves().length>=available() || !page().length" (click)="save()">Save this pack</button>
-    @for(pack of saves(); track $index){
-      <div class="actions">Class {{pack.recipe.grade}} · {{pack.recipe.days}} days · {{pack.recipe.difficulty}}
-        <button (click)="open($index)">Open</button><button (click)="remove($index)">Remove</button>
-      </div>
-    }
-  </details>
+    @if(recovery().length){<h3>Save your recovery codes privately</h3>@for(item of recovery(); track item){<code>{{item}}</code>}<button (click)="recovery.set([])">Saved, hide codes</button>}
+    <a href="#builder">Back to builder</a>
+  </section>
+} @else {
+<section class="account">
+  <div class="row"><h2>My profile</h2><a class="btn soft" [href]="session()?.signed?'#pricing':'#upgrade'">{{available()===10?'Manage plan':'Upgrade'}}</a><button (click)="reload()">Refresh status</button></div>
+  <p role="status">{{message()}}</p>
+
   @if(recovery().length){
     <h3>Save these single-use recovery codes privately before signing in again</h3>
     @for(item of recovery();track item){<code>{{item}} </code>}
     <button (click)="recovery.set([])">Saved, hide codes</button>
   }
   @if(session(); as me){
+    @if(me.signed){
+      <div class="profileSummary"><strong>{{me.username}}</strong>@if(me.username!==me.email){<span>{{me.email}}</span>}
+      <span class="planTag">{{planName()}}</span><button (click)="auth('logout')" [disabled]="pending()">Sign out</button></div>
+    }@else{<a class="btn soft" href="#signin">Sign in</a>}
     <fieldset [disabled]="pending()">
       <p>{{me.signed ? 'Signed in' : 'Guest'}} · {{me.free?'Free copy available':'Free day used'}} · Weekly {{me.weekly}} · Plus {{me.monthly}}</p>
       @if(me.expires){<p>Plus through {{me.expires*1000 | date:'medium':'+0530'}} IST</p>}
       <p>Unlocking counts even if you cancel printing. Repeats with the same settings and seed are free. The free copy is limited to 10 questions on day one.</p>
       <div class="actions">
-        <button (click)="download('free')">Unlock free copy</button>
+        <button [disabled]="!me.free" (click)="download('free')">{{me.free?'Unlock free copy':'Free copy used today'}}</button>
         @if(me.signed){
           <button (click)="download(me.monthly?'monthly':'weekly')">
             {{me.monthly?'Use one Plus credit':me.weekly?'Use one Weekly credit':'Reopen full workbook'}}
           </button>
         }
-        <button (click)="seed.set(fresh());document.set([])">Shuffle</button>
+        <button (click)="shuffled.emit()">Shuffle</button>
       </div>
-      @if(!me.signed){
-        <details><summary>Adult sign-in</summary>
-          <p>Only an adult should register. Guest credits remain separate. Keep learner details out of the account.</p>
-          @if(mfa()){
-            <label>Authenticator code <input [(ngModel)]="code" autocomplete="one-time-code"></label>
-            <button (click)="auth('mfa')">Verify</button>
-            <button (click)="auth('recovery')">Use recovery code</button>
-          } @else {
-            <label>Email <input type="email" autocomplete="username" [(ngModel)]="email"></label>
-            <label>Password <input type="password" autocomplete="current-password" [(ngModel)]="password"></label>
-            <small>At least 12 characters with upper and lower case, a number and a symbol.</small>
-            <div class="actions"><button (click)="auth('login')">Sign in</button>
-              <button (click)="auth('register')">Register</button></div>
-          }
-        </details>
-      } @else {
+      @if(me.signed){
         @if(enabled()){
-          <details><summary>Razorpay Test Mode</summary>
-            <p>No real charges. Use test details only on Razorpay. Return here and refresh status after checkout.</p>
+          <details><summary>{{live()?"Razorpay · Live payments":"Razorpay Test Mode"}}</summary>
+            @if(live()){
+              <p>Weekly is a one-time payment. Plus renews monthly for up to 12 payments. Stop renewal in Plan history. Access lasts through the paid cycle. Refresh status after paying.</p>
+            }@else{<p>No real charges. Use test details only on Razorpay. Return here and refresh status after checkout.</p>}
             <div class="actions">
               <button (click)="checkout('weekly')">Weekly · ₹19 once</button>
               <button (click)="checkout('monthly')">Plus · ₹49 monthly for up to 12 cycles</button>
             </div>
-            @if(link()){<a [href]="link()" target="_blank" rel="noopener noreferrer">Open secure test checkout ↗</a>}
+            @if(link()){<a [href]="link()" target="_blank" rel="noopener noreferrer">{{live()?'Continue to Razorpay':'Open secure test checkout'}} ↗</a>}
           </details>
         }
         <details><summary>Plan history</summary>
           @for(order of me.orders;track order.id){
             <p>{{order.created*1000 | date:'mediumDate':'+0530'}} · {{order.plan}} ₹{{order.amount/100}} · {{order.status}}</p>
-            @if(order.status==='active' && enabled()){
+            @if(order.status==='active' && (billingAvailable() || enabled())){
               <details><summary>Stop monthly renewal</summary>
                 <p>Keep access until the current cycle ends.</p>
                 <button (click)="update('subscriptions/'+order.id+'/cancel')">Confirm cancellation</button>
@@ -109,7 +140,7 @@
             }
           } @else {<p>Authenticator enabled</p>}
         </details>
-        <button (click)="auth('logout')">Sign out</button>
+
       }
     </fieldset>
   }
@@ -121,12 +152,12 @@
       }
     }
     <div class="actions"><label><input type="checkbox" [(ngModel)]="keys"> Include answers</label>
-      <button (click)="print()">Print or save PDF</button></div>
+      <button [disabled]="pending()" (click)="print()">Print or save PDF</button></div>
   }
 </section>
 @if(document().length){
   <section class="pages">
-    @for(answers of (teacher && available()===10 ? [true] : keys ? [false,true] : [false]); track answers){
+    @for(answers of (printingTeacher ? [true] : keys ? [false,true] : [false]); track answers){
       @for(day of document(); track $index){
         <div class="sheet">
           <h2>{{standard || !customTitle ? "WorksheetPack" : customTitle}} · Day {{$index+1}} {{answers?' · Answers':''}}</h2>
@@ -135,4 +166,6 @@
       }
     }
   </section>
+}
+
 }

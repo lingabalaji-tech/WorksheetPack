@@ -1,67 +1,141 @@
-<header><nav><strong><span>W</span> WorksheetPack</strong>
-  <label>Class <select #grade [value]="recipe().grade" (change)="change({grade:+grade.value})">
-    @for (n of [2,3,4,5]; track n) {<option [value]="n" [selected]="recipe().grade === n">{{ n }}</option>}
-  </select></label>
-</nav></header>
-<main>
-<section>
-  <h1>What shall we practise?</h1>
-  <p>Open a topic to change your daily mix.</p>
-  <article><details open>
-    <summary>✦ Maths <b>{{ count() }} per day</b></summary>
-    @for (topic of topics; track topic[0]) {
-      <details [open]="$first">
-        <summary>{{ topic[1] }} <b>{{ recipe()[topic[0]] }}</b></summary>
-        <div class="topic">
-          <p>{{ $first ? recipe().table + ' × 6 = ?' : topic[2] }}</p>
-          <div class="row">
-            @if ($first) {
-              <label>Table <select #table [value]="recipe().table" (change)="change({table:+table.value})">
-                @for (n of tables; track n) {<option [value]="n" [selected]="recipe().table === n">{{ n }}</option>}
-              </select></label>
-            } @else {<span>Per day</span>}
-            <div class="steps">
-              <button [disabled]="!recipe()[topic[0]]" [attr.aria-label]="'Remove one ' + topic[1]" (click)="adjust(topic[0],-1)">−</button>
-              {{ recipe()[topic[0]] }}
-              <button [disabled]="count() >= 20" [attr.aria-label]="'Add one ' + topic[1]" (click)="adjust(topic[0],1)">+</button>
-            </div>
-          </div>
-        </div>
-      </details>
-    }
-  </details></article>
+@if(demo()){<div class="demoBanner">Local demo · Separate test accounts · No real payments</div>}
+<header><div class="wrap top">
+<a class="brand" href="#builder"><i class="logo"></i>WorksheetPack</a>
+<nav><a href="#builder" [class.active]="section()==='builder'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.grid"/></svg> Builder</a><a href="#saved" [class.active]="section()==='saved'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.folder"/></svg> Saved packs</a><a href="#pricing" [class.active]="section()==='pricing'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.crown"/></svg> Plans</a></nav>
+<div class="end"><button id="plans" (click)="guide.showModal()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.help"/></svg> Quick guide</button><span class="rule"></span>@if(account.session()?.signed){
+<button id="profile" aria-label="My profile" (click)="go('account')"><span id="initials">{{account.session()?.username?.slice(0,2)?.toUpperCase()}}</span><span class="planLabel">{{account.planName()}}</span></button>
+}@else{<a class="signLink" href="#signin">Sign in</a>}</div>
+</div></header>
+<main class="wrap">
+<section [hidden]="section()!=='builder'">
+<div class="headline"><div><h1>Worksheet builder</h1><p>Custom maths practice for Classes 2–5. <a class="textLink" [href]="account.session()?.signed?'#pricing':'#upgrade'">{{account.planName()}} · {{account.available()===10?'Manage plan':'Upgrade'}}</a></p></div>
+<div class="actions"><button class="btn" [disabled]="!count() || account.pending()" (click)="save()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.bookmark"/></svg> Save pack</button><button class="btn soft" [disabled]="!count()" (click)="quiz.start(recipe(),week(),day())"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.play"/></svg> Practise now</button><button class="btn primary" [disabled]="!count() || busy()" (click)="review()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.download"/></svg> Download PDF</button></div></div>
+@if(storageWarning()){<p role="alert">Browser storage unavailable. Changes may be lost on refresh.</p>}
+@if(status()){<p role="status" class="feedback">{{status()}}</p>}
+<div class="topics" role="group" aria-label="Practice topic">
+@for(tab of tabs;track tab[0]){
+<button [attr.aria-pressed]="selected()===tab[0]" (click)="choose(tab[0])"><i [style.background]="tab[2][0]" [style.color]="tab[2][1]"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="tab[2][2]"/></svg></i>{{tab[1]}}</button>
+}
+</div>
+<div class="workspace">
+<aside class="panel">
+<h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.sliders"/></svg> Pack settings</h2>
+<div class="settings">
+<div class="split"><label>Class<select aria-label="Class" #grade (change)="change({grade:+grade.value})">@for(n of [2,3,4,5];track n){<option [value]="n" [selected]="recipe().grade===n">Class {{n}}</option>}</select></label>
+<label>Difficulty<select #level (change)="change({difficulty:level.value})">@for(n of ['Easy','Medium','Hard'];track n){<option [selected]="recipe().difficulty===n">{{n}}</option>}</select></label></div>
+@if(selected()==='mixed'){
+<div id="recipe"><div class="mixHead"><strong>Questions per day</strong><b>{{count()}} / 20</b></div>
+@for(topic of topics;track topic[0]){
+<div class="part" [class.inactive]="!recipe()[topic[0]]"><div class="mixHead">{{topic[1]}}<div class="step">
+<button [disabled]="!recipe()[topic[0]]" [attr.aria-label]="'Remove one '+topic[1]" (click)="adjust(topic[0],-1)">−</button>
+<output>{{recipe()[topic[0]]}}</output>
+<button [disabled]="count()>=20" [attr.aria-label]="'Add one '+topic[1]" (click)="adjust(topic[0],1)">+</button>
+</div></div></div>
+}
+<button class="textLink" (click)="clear()">Clear</button></div>
+}
+@if(recipe().arithmetic){
+<label>Times tables<select #table (change)="change({table:+table.value})">@for(n of tables;track n){<option [value]="n" [selected]="recipe().table===n">Table of {{n}}</option>}</select></label>
+}
+@if(selected()!=='mixed'){
+<fieldset><legend>Questions per sheet</legend><div class="choices">@for(n of [10,12,16,20];track n){<button [attr.aria-pressed]="count()===n" (click)="setCount(n)">{{n}}</button>}</div></fieldset>
+}
+<fieldset><legend>Practice days</legend><div class="choices">@for(n of [1,3,5,7];track n){<button [attr.aria-pressed]="recipe().days===n" (click)="change({days:n})">{{n}}</button>}</div></fieldset>
+<div id="skillHint" aria-live="polite">{{count()}} of 20 per day · {{total()}} total<br>{{hint()}}</div>
+<div class="checks"><label class="switch">Include answer keys<input type="checkbox" role="switch" [(ngModel)]="account.keys"></label>
+<button class="custom" (click)="heading.showModal()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.pen"/></svg> Customise header<i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.right"/></svg></i></button></div>
+<button class="btn refresh" (click)="shuffle()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.shuffle"/></svg> Shuffle questions</button>
+</div></aside>
+<div class="panel viewer">
+<div class="toolbar">
+<div class="segments"><button [attr.aria-pressed]="!answers()" (click)="answers.set(false)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.file"/></svg> Worksheet</button><button [attr.aria-pressed]="answers()" (click)="answers.set(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.check"/></svg> Answer key</button></div>
+<div class="pager"><button aria-label="Previous day" [disabled]="!day()" (click)="move(-1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.left"/></svg></button><span aria-live="polite">Day {{day()+1}} of {{recipe().days}}</span><button aria-label="Next day" [disabled]="day()+1>=recipe().days" (click)="move(1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.right"/></svg></button></div></div>
+@if(pageCount()>1){<div id="paging"><span>Page {{page()+1}} of {{pageCount()}}</span><div class="pager"><button aria-label="Previous page" [disabled]="!page()" (click)="page.set(page()-1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.left"/></svg></button><button aria-label="Next page" [disabled]="page()+1>=pageCount()" (click)="page.set(page()+1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.right"/></svg></button></div></div>}
+<div class="stage"><div id="paper"><canvas #preview id="preview" [hidden]="!count()" width="1584" height="2240"></canvas>@if(!count()){<p class="empty">Add questions to preview your worksheet.</p>}</div></div>
+<div class="status"><span>{{total()}} questions · Class {{recipe().grade}}</span><button [disabled]="!count() || busy()" (click)="review(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.printer"/></svg> Print pack</button></div>
+</div></div></section>
+@if(section()==='pricing'){
+<section id="pricing">
+<div class="headline"><div><h1>Choose a practice plan</h1><p>Mix topics, shuffle questions and practise online for free. Choose how much to print.</p></div><a href="#builder" class="btn">Back to builder</a></div>
+<div class="planBar">
+<div><strong>{{account.planName()}} · {{demo()?'Demo mode':checkoutEnabled()?(live()?'Razorpay · Live payments':'Razorpay Test Mode'):'Paid checkout is disabled'}}</strong>
+@if(local && !checkoutEnabled()){<p><a class="textLink" href="http://127.0.0.1:5082/#pricing" target="_blank" rel="noopener">Try upgrades in the local demo ↗</a></p>}
+@if(account.session();as me){<p aria-live="polite">{{me.free?'Free copy available':'Free day used'}} · Weekly credits {{me.weekly}} · Plus credits {{me.monthly}}</p>}</div>
+<div class="planLinks"><button (click)="account.reload()">Refresh</button><a [href]="account.session()?.signed?'#account':'#signin'">{{account.session()?.signed?'My profile':'Sign in'}}</a></div></div>
+@if(live() && checkoutEnabled()){
+  <p>Weekly costs ₹19 once. Monthly Plus renews at ₹49 each month for up to 12 payments. Review the schedule on Razorpay before authorising. Stop renewal in My profile → Plan history and keep access through the paid cycle.</p>
+}
+<div class="tiers">
+@for(plan of plans();track plan.code){
+@if(plan.code==='free'||plan.code==='weekly'||plan.code==='monthly'){
+<article class="panel tier" [class.featured]="plan.code==='weekly'" [class.plus]="plan.code==='monthly'">
+<div class="tierTop"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="plan.code==='free'?icons.file:plan.code==='weekly'?icons.bookmark:icons.crown"/></svg></i>
+<h2>{{plan.code==='free'?'Free':plan.code==='weekly'?'Weekly Workbook':'Monthly Plus'}}</h2></div>
+<div class="price">₹{{plan.amountPaise/100}} <span>{{plan.code==='free'?'always':plan.code==='weekly'?'once per pack':'per month'}}</span></div>
+@switch(plan.code){
+@case('free'){
+<p>For a little practice every day.</p>
+<ul><li>1 new PDF a day, up to 10 questions</li><li>Choose any topic or mix your own</li><li>Standard heading and answer key</li><li>Save 1 pack to your account</li></ul>
+@if(demo() && account.planName()!=='Free'){<button class="btn" (click)="planAction('free')">Switch to Free</button>}@else{<a class="btn" href="#builder">Build for free</a>}}
+@case('weekly'){
+<p>Plan a week in one sitting.</p>
+<ul><li>1 workbook with up to 7 days</li><li>Up to 20 questions each day</li><li>Your own heading and answer keys</li><li>Save 1 pack to your account</li><li>One payment, no renewal</li></ul>}
+@case('monthly'){
+<p>For several learners or regular batches.</p>
+<ul><li>{{plan.quota}} workbooks each billing month</li><li>Up to 7 days × 20 questions per pack</li><li>Custom headings and answer keys</li><li>Separate teacher answer booklet</li><li>Save 10 packs to your account</li></ul>}
+}
+@if(plan.code!=='free'){
+@if(plan.code==='monthly' && account.available()===10){
+<button class="btn soft" disabled>Monthly Plus active</button>
+}@else{
+<button class="btn" [class.primary]="plan.code==='weekly'" [class.soft]="plan.code==='monthly'" [disabled]="account.pending()" (click)="planAction(plan.code)">{{demo()?(account.session()?.signed?(plan.code==='weekly'?'Try Weekly Workbook':'Try Monthly Plus'):'Sign in to try '+(plan.code==='weekly'?'Weekly':'Plus')):(!checkoutEnabled()?'Preview':!account.session()?.signed?'Sign in for':live()?(plan.code==='monthly'?'Subscribe to':'Buy'):'Test')+' ₹'+plan.amountPaise/100+' plan'}}</button>
+}
+}
+</article>
+}
+}@empty{<p>Plan catalog unavailable</p>}
+</div>
+@if(account.link()){<a class="btn primary" [href]="account.link()" target="_blank" rel="noopener noreferrer">{{live()?'Continue to Razorpay':'Open secure test checkout'}}</a>}
+<p role="status">{{account.message()}}</p>
+@if(account.session()?.weekly || account.session()?.monthly){<button class="btn primary" (click)="go('builder')">Continue to workbook</button>}
+<div class="fineprint"><p>Guest packs stay in this browser. Sign in before saving to access a pack on other devices. Saving does not use a download credit.</p><h3>How downloads work</h3><p>Print and PDF share the same allowance. Reuse the same pack without spending another credit. Shuffling or changing the questions creates a new pack. Free downloads reset at midnight in India.</p></div>
 </section>
-<aside id="pack" #scrollPack>
-  <div class="row"><h2>Your pack</h2><button (click)="clear()">Clear</button></div>
-  <progress max="20" [value]="count()" aria-label="Questions per day"></progress>
-  <div aria-live="polite">{{ count() }} of 20 per day · {{ total() }} total</div>
-  @for (topic of topics; track topic[0]) {
-    @if (recipe()[topic[0]]) {
-      <div class="row">{{ topic[1] }} <b>{{ recipe()[topic[0]] }}</b></div>
+}
+<dialog #planInfo>@if(demo()){
+<h2>Confirm demo plan</h2>
+<p>{{previewPlan()==='free'?'Return to Free and clear remaining demo credits. Saved packs will remain readable.':previewPlan()==='monthly'?'Get 10 demo workbooks for one month. Unused Weekly credits are kept.':'Add one Weekly credit. This ends any current demo Plus allowance.'}}</p>
+<p>No payment will be taken. Only your demo account changes.</p>
+<button class="btn primary" [disabled]="account.pending()" (click)="changeDemo()">Confirm demo change</button>
+<button class="btn" (click)="planInfo.close()">Cancel</button>
+}@else{<h2>{{previewPlan()==='monthly'?'Monthly Plus':'Weekly Workbook'}}</h2><p>{{previewPlan()==='monthly'?'Monthly Plus includes ten workbooks per billing month and a separate teacher booklet.':'Weekly Workbook unlocks one pack with up to seven days of practice.'}}</p><p>Paid checkout is disabled. You can preview a full week and practise for free.</p><button class="btn primary" (click)="planInfo.close();go('builder')">Open builder</button><button class="btn" (click)="planInfo.close()">Close</button>}</dialog>
+</main>
+<wp-practice #quiz (nextDay)="day.set($event);page.set(0)"></wp-practice>
+<wp-account #account (shuffled)="shuffle()" (newPack)="newPack()" (loggedOut)="title.set('');go('builder')" (signedIn)="afterLogin()" [hidden]="section()==='builder'||section()==='pricing'" [section]="section()" [recipe]="recipe()" (opened)="restorePack($event)" [enabled]="checkoutEnabled()" [live]="live()" [billingAvailable]="billingAvailable()"></wp-account>
+<dialog #guide><h2>Quick guide</h2><p>Choose one topic or combine several in Mixed pack. Set the class, difficulty and days. Use the arrows to check each day, then practise online or download a PDF.</p><button class="btn primary" (click)="guide.close()">Got it</button></dialog>
+<dialog #heading><h2>Customise header</h2><p>Custom titles stay on this device. Free copies use a standard title.</p><input maxlength="40" aria-label="Workbook title" [(ngModel)]="title"><button class="btn primary" (click)="heading.close()">Done</button></dialog>
+<dialog #exportBox class="exportBox">
+  <h2>{{printing?'Print pack':'Download PDF'}}</h2>
+  @if(quote();as q){
+    <p>Full pack · {{q.total}} questions</p>
+    <p>Free copy · Day 1 · {{freeCount(q.freeCopy)}} questions</p>
+    @if(options();as o){
+      @if(!o.available && !o.freeRepeat){
+        <p class="limit">Free copy used today. Your next one is available at midnight IST.</p>
+      }@else{
+        <p>{{o.freeRepeat?'You already unlocked this copy. Download it again for free.':'Unlocking counts even if you cancel. Reopening the same pack is free.'}}</p>
+      }
+      @if(account.session();as me){
+        @if(me.signed && (o.fullRepeat || me.monthly || me.weekly)){
+          <button class="btn primary" [disabled]="account.pending()" (click)="deliver(me.monthly?'monthly':'weekly')">{{o.fullRepeat?'Reopen full workbook':me.monthly?'Use one Plus credit':'Use one Weekly credit'}}</button>
+        }
+        <button class="btn primary" [disabled]="account.pending() || (!o.available && !o.freeRepeat)" (click)="deliver('free')">{{o.freeRepeat?'Reopen free copy':'Unlock free copy'}}</button>
+      }
+    }@else{
+      <p>Download service unavailable. Please try again.</p>
+      <button class="btn primary" disabled>Unlock free copy</button>
     }
+    @if(account.message()){<p role="status">{{account.message()}}</p>}
+    <button class="btn soft upgrade" [disabled]="account.pending()" (click)="exportBox.close();upgrade()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="icons.crown"/></svg>{{account.available()===10?'Manage plan':'Upgrade'}}</button>
   }
-  <label class="row">Practice days<select #days [value]="recipe().days" (change)="change({days:+days.value})">
-    @for (n of [1,3,5,7]; track n) {<option [value]="n" [selected]="recipe().days === n">{{ n }}</option>}
-  </select></label>
-  <label class="row">Difficulty<select #level [value]="recipe().difficulty" (change)="change({difficulty:level.value})">
-    <option>Easy</option><option>Medium</option><option>Hard</option>
-  </select></label>
-  <button class="primary" [disabled]="!count() || busy()" (click)="review()">Review pack</button>
-  <div role="status">{{ status() }}</div>
-  @if (storageWarning()) {<p>Browser storage is off. This draft will be lost on refresh.</p>}
-  @if (quote(); as q) {
-    <h3>Free copy · Day 1</h3>
-    @for (topic of topics; track topic[0]) {
-      @if (q.freeCopy[topic[0]]) {<p>{{ topic[1] }} · {{ q.freeCopy[topic[0]] }}</p>}
-    }
-    <p>Full pack · {{ q.total }} questions</p>
-  }
-  <h3>Plans</h3>
-  @for (plan of plans(); track plan.code) {
-    <p>{{ plan.code }} · ₹{{ plan.amountPaise / 100 }} · {{ plan.quota }} {{ plan.period === 'ist-day' ? 'day per date' : plan.period === 'once' ? 'workbook once' : 'workbooks per month' }}</p>
-  } @empty {<p>Plan catalog unavailable</p>}
-  <small>{{ checkoutEnabled() ? 'Razorpay Test Mode' : 'Checkout disabled' }}</small>
-  <a href="#account">Open workbooks &amp; account ↓</a>
-</aside></main>
-<wp-account id="account" [recipe]="recipe()" (opened)="change($event)" [enabled]="checkoutEnabled()"></wp-account>
-<button class="primary" id="bar" (click)="scrollPack.scrollIntoView()">Your pack · {{ total() }} questions</button>
+  <button class="btn" (click)="exportBox.close()">Close</button>
+</dialog>

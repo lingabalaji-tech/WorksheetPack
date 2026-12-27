@@ -9,3 +9,4 @@
 *.sqlite*
 local-owner-key.txt
 *.user
+/artifacts/

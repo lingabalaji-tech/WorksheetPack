@@ -10,10 +10,15 @@ public sealed class Store(DbContextOptions<Store> options) : IdentityDbContext<I
     public DbSet<Allowance> Allowances => Set<Allowance>();
     public DbSet<Download> Downloads => Set<Download>();
     public DbSet<Notice> Notices => Set<Notice>();
+    public DbSet<BrowserSession> BrowserSessions => Set<BrowserSession>();
+    public DbSet<SavedPack> SavedPacks => Set<SavedPack>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
         base.OnModelCreating(model);
+        model.Entity<SavedPack>().HasOne<IdentityUser>().WithMany().HasForeignKey(p => p.AccountId);
+        model.Entity<BrowserSession>().HasIndex(s => s.IdleUntil);
+        model.Entity<BrowserSession>().HasOne<IdentityUser>().WithMany().HasForeignKey(s => s.AccountId);
         model.Entity<Purchase>().HasIndex(x => x.Provider).IsUnique().HasFilter("[Provider] IS NOT NULL");
         model.Entity<Purchase>().HasIndex(x => new { x.Owner, x.Plan }).IsUnique().HasFilter("[Open] = 1");
         model.Entity<Allowance>().HasIndex(x => new { x.OrderId, x.End }).IsUnique();

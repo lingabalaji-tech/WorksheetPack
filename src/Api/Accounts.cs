@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.DataProtection;
 
 namespace WorksheetPack;
 
-public record Credentials(string Email, string Password);
+public record Credentials(string Email, string Password, string? Username = null);
 public static class Accounts
 {
     public static string UserId(this HttpContext c) => c.User.FindFirstValue(ClaimTypes.NameIdentifier)!;
@@ -17,14 +17,15 @@ public static class Accounts
         if (c.User.Identity?.IsAuthenticated == true) return c.UserId();
         var protector = c.RequestServices.GetRequiredService<IDataProtectionProvider>()
             .CreateProtector("WorksheetPack.Guest.v1").ToTimeLimitedDataProtector();
-        if (c.Request.Cookies.TryGetValue("wp.guest", out var cookie))
+        var cookieName = c.Items.ContainsKey("wp.demo") ? "wp.demo.guest" : "wp.guest";
+        if (c.Request.Cookies.TryGetValue(cookieName, out var cookie))
         {
             try { return protector.Unprotect(cookie); }
             catch (CryptographicException) { }
         }
         var key = "guest-" + Guid.NewGuid().ToString("N");
         var life = TimeSpan.FromDays(90);
-        c.Response.Cookies.Append("wp.guest", protector.Protect(key, life),
+        c.Response.Cookies.Append(cookieName, protector.Protect(key, life),
             new CookieOptions { Secure = c.Request.IsHttps, HttpOnly = true, SameSite = SameSiteMode.Strict, MaxAge = life });
         return key;
     }
@@ -32,6 +33,7 @@ public static class Accounts
     public static void MapAccounts(this WebApplication app)
     {
         var routes = app.MapGroup("/api/v1");
+        routes.MapPost("/session/renew", BrowserSessions.Renew).RequireAuthorization();
         routes.MapGet("/session", async (HttpContext c, IAntiforgery csrf, Store db, TimeProvider clock) =>
         {
             var owner = c.PrincipalId();
@@ -42,9 +44,14 @@ public static class Accounts
             var day = Exports.DaySlot(now);
             return new {
                 signed = c.User.Identity?.IsAuthenticated == true,
+                expiresIn = c.Items[typeof(BrowserSession)] is BrowserSession s ? s.IdleUntil - now : 0,
                 admin = c.User.IsInRole("Administrator") && c.User.HasClaim("amr", "mfa"),
                 mfaEnabled = account?.TwoFactorEnabled == true,
                 accountId = account?.Id,
+                username = account?.UserName,
+                email = account?.Email,
+                providers = c.Request.IsHttps ? c.RequestServices.GetRequiredService<SocialSignIn>().Providers : Array.Empty<string>(),
+                packs = account == null ? Array.Empty<object>() : await PackLibrary.Read(db, owner),
                 token = csrf.GetAndStoreTokens(c).RequestToken,
                 free = !await db.Downloads.AnyAsync(d => d.Owner == owner && d.Slot == day),
                 weekly = credits.Where(a => a.End == 0).Sum(a => a.Left),
@@ -63,7 +70,10 @@ public static class Accounts
                 input.Password is null || input.Password.Length is < 12 or > 128)
                 return Results.BadRequest();
             var email = input.Email.Trim();
-            var result = await users.CreateAsync(new IdentityUser { UserName = email, Email = email }, input.Password);
+            var name = input.Username?.Trim();
+            if (!string.IsNullOrEmpty(name) && !System.Text.RegularExpressions.Regex.IsMatch(name, @"\A[A-Za-z0-9_.-]{3,32}\z"))
+                return Results.BadRequest();
+            var result = await users.CreateAsync(new IdentityUser { UserName = string.IsNullOrEmpty(name) ? email : name, Email = email }, input.Password);
             return result.Succeeded || result.Errors.Any(e => e.Code.StartsWith("Duplicate", StringComparison.Ordinal))
                 ? Results.Accepted() : Results.BadRequest();
         }).RequireRateLimiting("login");
@@ -72,7 +82,11 @@ public static class Accounts
         {
             if (string.IsNullOrWhiteSpace(input.Email) || input.Password is null || input.Password.Length > 128)
                 return Results.Unauthorized();
-            var result = await manager.PasswordSignInAsync(input.Email.Trim(), input.Password, false, true);
+            var login = input.Email.Trim();
+            var user = login.Contains('@') ? await manager.UserManager.FindByEmailAsync(login)
+                : await manager.UserManager.FindByNameAsync(login);
+            if (user == null) return Results.Unauthorized();
+            var result = await manager.PasswordSignInAsync(user, input.Password, false, true);
             if (result.RequiresTwoFactor) return Results.Json(new { requiresMfa = true });
             return result.Succeeded ? Results.Ok(new { requiresMfa = false }) : Results.Unauthorized();
         }).RequireRateLimiting("login");

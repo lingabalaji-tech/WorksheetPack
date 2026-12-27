@@ -22,15 +22,15 @@ jobs:
           ./tools/Sync-WorksheetPack.ps1 -Root $env:RUNNER_TEMP
           ./tools/Sync-WorksheetPack.ps1 -Root $env:RUNNER_TEMP
       - run: dotnet run --project tests -c Release
-      - run: dotnet build src/Api -c Release
+      - run: dotnet restore tests/Integration --locked-mode
+      - run: dotnet build src/Api -c Release --no-restore
       - name: Check SQL Server schema generation
         run: |
           ConnectionStrings__WorksheetPack='Server=localhost;Database=WorksheetPack;Integrated Security=True' dotnet src/Api/bin/Release/net10.0/Api.dll --schema > "$RUNNER_TEMP/schema.sql"
           grep -q 'CREATE TABLE \[Downloads\]' "$RUNNER_TEMP/schema.sql"
       - name: Relational API tests
         run: |
-          dotnet new sln -n WorksheetPack --format sln
-          WP_PARITY_OUTPUT="$RUNNER_TEMP/fixtures.json" dotnet test tests/Integration -c Release
+          WP_PARITY_OUTPUT="$RUNNER_TEMP/fixtures.json" dotnet test tests/Integration -c Release --no-restore
           node tests/parity.mjs "$RUNNER_TEMP/fixtures.json"
       - name: Exercise the API without SQL Server
         shell: bash
@@ -41,10 +41,11 @@ jobs:
           trap 'kill "$pid" || true' EXIT
           base=http://127.0.0.1:5080
           curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$base/health/live"
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$base/health/ready")" = 503
           curl -fsS --json '{"grade":4,"days":7,"difficulty":"Medium","table":7,"arithmetic":4,"fractions":2,"stories":2}' "$base/api/v1/exports/check" | jq -e '.total == 56 and .freeCopy.days == 1'
           test "$(curl -s -o /dev/null -w '%{http_code}' --json '{}' "$base/api/v1/exports/check")" = 400
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/api/v1/checkouts")" = 401
-      - run: npm install --ignore-scripts --no-fund
+      - run: npm ci --ignore-scripts --no-fund
         working-directory: src/Web
       - run: npm run build
         working-directory: src/Web
@@ -54,9 +55,10 @@ jobs:
         run: |
           set -euo pipefail
           npm install --ignore-scripts --no-save --no-fund playwright-core@1.57.0
-          mkdir -p wwwroot
-          cp -R src/Web/dist/studio/browser/. wwwroot/
-          dotnet src/Api/bin/Release/net10.0/Api.dll --urls http://127.0.0.1:5081 &
+          dotnet publish src/Api -c Release --no-restore -o artifacts
+          mkdir -p artifacts/wwwroot
+          cp -R src/Web/dist/studio/browser/. artifacts/wwwroot/
+          dotnet artifacts/Api.dll --contentRoot "$PWD/artifacts" --urls http://127.0.0.1:5081 &
           pid=$!
           trap 'kill "$pid" || true' EXIT
           curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:5081/health/live
@@ -79,5 +81,5 @@ jobs:
         run: |
           SqlLocalDB.exe start MSSQLLocalDB
           if ($LASTEXITCODE -ne 0) { throw "LocalDB unavailable" }
-          dotnet new sln -n WorksheetPack --format sln
-          dotnet test tests/Integration -c Release
+          dotnet restore tests/Integration --locked-mode
+          dotnet test tests/Integration -c Release --no-restore

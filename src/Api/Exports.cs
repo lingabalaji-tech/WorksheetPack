@@ -16,6 +16,7 @@ public static class Exports
 
     public static Question[][] Generate(Recipe recipe, uint seed)
     {
+        if (recipe.Version == 2) return GeneratorV2.Generate(recipe,seed);
         var state = seed;
         int Next(int cap)
         {
@@ -68,8 +69,31 @@ public static class Exports
         return days.ToArray();
     }
 
+    private static string Fingerprint(Recipe recipe, uint Seed, bool free)
+    {
+        if (recipe.Arithmetic == 0) recipe = recipe with { Table = 1 };
+        var key = JsonSerializer.SerializeToUtf8Bytes(new { version = recipe.Version == 2 ? 2 : 1, recipe, Seed, free });
+        return Convert.ToHexString(SHA256.HashData(key));
+    }
+
     public static void MapExports(this WebApplication app)
     {
+        app.MapPost("/api/v1/exports/options", async Task<IResult> (PackSettings input, Store db, HttpContext c, TimeProvider clock) =>
+        {
+            if (input.Recipe?.Review() is not { } quote) return Results.BadRequest();
+            var owner = c.PrincipalId();
+            var slot = DaySlot(clock.GetUtcNow().ToUnixTimeSeconds());
+            var free = Fingerprint(quote.FreeCopy,input.Seed,true);
+            var full = Fingerprint(input.Recipe,input.Seed,false);
+            var rows = await db.Downloads.Where(d => d.Owner == owner &&
+                (d.Slot == slot || d.Fingerprint == free || d.Fingerprint == full))
+                .Select(d => new {d.Slot,d.Fingerprint}).ToListAsync();
+            return Results.Ok(new {
+                available = !rows.Any(d => d.Slot == slot),
+                freeRepeat = rows.Any(d => d.Fingerprint == free),
+                fullRepeat = rows.Any(d => d.Fingerprint == full)
+            });
+        }).RequireRateLimiting("exports");
         app.MapPost("/api/v1/exports", async Task<IResult> (ExportRequest input, Store db, HttpContext ctx, TimeProvider clock) =>
         {
             if (input.Recipe?.Review() is not { } quote || input.Tier is not ("free" or "weekly" or "monthly"))
@@ -79,8 +103,7 @@ public static class Exports
             var owner = ctx.PrincipalId();
             var recipe = free ? quote.FreeCopy : input.Recipe;
             if (recipe.Arithmetic == 0) recipe = recipe with { Table = 1 };
-            var key = JsonSerializer.SerializeToUtf8Bytes(new { version = 1, recipe, input.Seed, free });
-            var fingerprint = Convert.ToHexString(SHA256.HashData(key));
+            var fingerprint = Fingerprint(recipe, input.Seed, free);
             var document = JsonSerializer.Serialize(Generate(recipe, input.Seed), JsonSerializerOptions.Web);
             var now = clock.GetUtcNow().ToUnixTimeSeconds();
             try
@@ -129,7 +152,17 @@ public static class Exports
             catch (InvalidOperationException ex) when (ex.InnerException is SqlException { Number: 1205 })
             { return Results.Conflict(); }
             catch (SqlException ex) when (ex.Number is 1205 or 51001) { return Results.Conflict(); }
-        });
+        }).RequireRateLimiting("exports");
+        app.MapGet("/api/v1/exports/{id:guid}/teacher", async Task<IResult> (Guid id, Store db, HttpContext ctx, TimeProvider clock) =>
+        {
+            var owner = ctx.PrincipalId();
+            var now = clock.GetUtcNow().ToUnixTimeSeconds();
+            var document = await db.Downloads
+                .Where(d => d.Id == id && d.Owner == owner && d.Payment != null &&
+                    db.Allowances.Any(a => a.Owner == owner && a.Current && a.End > now))
+                .Select(d => d.Document).SingleOrDefaultAsync();
+            return document == null ? Results.NotFound() : Results.Text(document, "application/json", Encoding.UTF8);
+        }).RequireAuthorization();
         app.MapGet("/api/v1/exports/{id:guid}/document", async Task<IResult> (Guid id, Store db, HttpContext ctx) =>
         {
             var owner = ctx.PrincipalId();

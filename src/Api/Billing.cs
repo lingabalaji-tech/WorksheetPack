@@ -7,18 +7,33 @@ using Microsoft.EntityFrameworkCore;
 
 namespace WorksheetPack;
 
-public record CheckoutRequest(string Plan);
+public record CheckoutRequest(string Plan, bool Live = false);
 
-public sealed class Razorpay(IConfiguration config, IHttpClientFactory factory)
+public sealed class Razorpay(IConfiguration config, IHttpClientFactory factory, IHostEnvironment environment)
 {
     readonly string key = config["RZP_KEY_ID"] ?? "";
     readonly string secret = config["RZP_KEY_SECRET"] ?? "";
     readonly string hook = config["RZP_WEBHOOK_SECRET"] ?? "";
     public string PlanId { get; } = config["RZP_PLAN_ID"] ?? "";
-    public bool Ready => config["BILLING_MODE"] == "razorpay_test" &&
-        key.StartsWith("rzp_test_", StringComparison.Ordinal) && key.Length > 9 &&
+    readonly string account = config["RZP_ACCOUNT_ID"] ?? "";
+    readonly string mode = config["BILLING_MODE"] ?? "";
+    readonly string database = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(
+        config.GetConnectionString("WorksheetPack") ?? "").InitialCatalog;
+    readonly bool production = environment.IsProduction();
+    readonly bool allowLiveCheckout = config["RZP_LIVE_CHECKOUT"] == "true";
+    public bool Live => mode == "razorpay_live";
+    public bool Ready => (Live
+        ? production && database == "WorksheetPackLive" &&
+          System.Text.RegularExpressions.Regex.IsMatch(account, @"^acc_[a-zA-Z0-9]+$") &&
+          key.StartsWith("rzp_live_", StringComparison.Ordinal)
+        : mode == "razorpay_test" && !database.Equals("WorksheetPackLive", StringComparison.OrdinalIgnoreCase) &&
+          key.StartsWith("rzp_test_", StringComparison.Ordinal)) && key.Length > 9 &&
         !string.IsNullOrWhiteSpace(secret) && !string.IsNullOrWhiteSpace(hook) && hook != secret &&
         System.Text.RegularExpressions.Regex.IsMatch(PlanId, @"^plan_[a-zA-Z0-9]+$");
+
+    public bool Available(HttpContext ctx) => Ready && (!Live || ctx.Request.IsHttps);
+    public bool CanCheckout(HttpContext ctx) => Available(ctx) && (!Live || allowLiveCheckout);
+    public bool MatchesMerchant(JsonElement payload) => !Live || payload.Text("account_id") == account;
 
     public bool Verify(byte[] raw, string signature)
     {
@@ -64,7 +79,7 @@ public sealed class Razorpay(IConfiguration config, IHttpClientFactory factory)
             return await Send("payment_links", new {
                 amount = order.Amount, currency = "INR", accept_partial = false,
                 notify = new { sms = false, email = false }, reminder_enable = false,
-                reference_id = reference, description = "WorksheetPack Weekly test workbook"
+                reference_id = reference, description = Live ? "WorksheetPack Weekly Workbook" : "WorksheetPack Weekly test workbook"
             });
         return await Send("subscriptions", new {
             plan_id = PlanId, total_count = 12, quantity = 1, customer_notify = 0,
@@ -94,7 +109,8 @@ public static class Billing
     static async Task<IResult> Checkout(CheckoutRequest request, HttpContext ctx, Store db,
         Razorpay gateway, TimeProvider clock, IServiceProvider services)
     {
-        if (!gateway.Ready) return Results.StatusCode(503);
+        if (!gateway.CanCheckout(ctx)) return Results.StatusCode(503);
+        if (request.Live != gateway.Live) return Results.Conflict();
         if (request.Plan is not ("weekly" or "monthly")) return Results.BadRequest();
         var owner = ctx.UserId();
         var now = clock.GetUtcNow().ToUnixTimeSeconds();
@@ -139,7 +155,7 @@ public static class Billing
 
     static async Task<IResult> Cancel(Guid id, HttpContext ctx, Store db, Razorpay gateway, TimeProvider clock)
     {
-        if (!gateway.Ready) return Results.StatusCode(503);
+        if (!gateway.Available(ctx)) return Results.StatusCode(503);
         var owner = ctx.UserId();
         var p = await db.Purchases.SingleOrDefaultAsync(p => p.Owner == owner && p.Id == id && p.Plan == "monthly");
         if (p == null) return Results.NotFound();
@@ -163,7 +179,7 @@ public static class Billing
 
     static async Task<IResult> Hook(HttpContext ctx, Store db, Razorpay gateway, TimeProvider clock)
     {
-        if (!gateway.Ready) return Results.StatusCode(503);
+        if (!gateway.Available(ctx)) return Results.StatusCode(503);
         using var buffer = new MemoryStream();
         await ctx.Request.Body.CopyToAsync(buffer);
         var bytes = buffer.ToArray();
@@ -173,6 +189,7 @@ public static class Billing
         {
             using var json = JsonDocument.Parse(bytes);
             var root = json.RootElement;
+            if (!gateway.MatchesMerchant(root)) return Results.Unauthorized();
             var kind = root.Text("event");
             if (kind is not ("subscription.charged" or "subscription.cancelled" or "subscription.completed"
                 or "payment_link.paid" or "payment_link.expired" or "payment_link.cancelled"))

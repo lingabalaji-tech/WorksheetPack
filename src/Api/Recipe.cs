@@ -1,12 +1,13 @@
 namespace WorksheetPack;
 
 public sealed record Recipe(int Grade, int Days, string Difficulty, int Table,
-    int Mental, int Arithmetic, int Fractions, int Money, int Time, int Stories)
+    int Mental, int Arithmetic, int Fractions, int Money, int Time, int Stories,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] int Version = 0)
 {
     public Quote? Review()
     {
         int[] counts = [Mental, Arithmetic, Fractions, Money, Time, Stories];
-        if (Grade is < 1 or > 6 || Days is not (1 or 3 or 5 or 7)
+        if (Version is not (0 or 2) || Grade is < 1 or > 6 || Days is not (1 or 3 or 5 or 7)
             || Difficulty is not ("Easy" or "Medium" or "Hard")
             || Table is < 1 or > 100 || counts.Any(c => c is < 0 or > 20))
             return null;

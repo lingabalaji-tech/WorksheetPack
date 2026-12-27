@@ -39,6 +39,9 @@ builder.Services.ConfigureApplicationCookie(o =>
 if (configured)
     builder.Services.AddDbContext<Catalog>(o => o.UseSqlServer(connection, sql => sql.EnableRetryOnFailure()));
 
+builder.Services.AddSingleton<Razorpay>();
+builder.Services.AddHttpClient("payments", client => client.Timeout = TimeSpan.FromSeconds(12))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 var app = builder.Build();
 if (args.Contains("--schema"))
 {
@@ -94,9 +97,9 @@ app.MapGet("/api/v1/plans", async Task<IResult> (IServiceProvider services, Canc
     var plans = await db.Plans.AsNoTracking().Where(p => p.Published)
         .OrderBy(p => p.AmountPaise).Select(p => new { p.Code, p.AmountPaise, p.Quota, p.Period })
         .ToListAsync(token);
-    return Results.Ok(new { currency = "INR", checkoutEnabled = false, plans });
+    return Results.Ok(new { currency = "INR", checkoutEnabled = services.GetRequiredService<Razorpay>().Ready, plans });
 });
-app.MapPost("/api/v1/checkouts", () => Results.Problem(statusCode: 503, title: "Checkout is disabled"));
+app.MapBilling();
 app.Run();
 
 sealed class Catalog(DbContextOptions<Catalog> options) : DbContext(options)

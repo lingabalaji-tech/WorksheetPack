@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Configuration;
+using System.Security.Cryptography;
+using System.Text;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -18,6 +21,10 @@ public class ApiTests : IDisposable
         connection.Open();
         host = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b
             .UseEnvironment("Testing")
+            .ConfigureAppConfiguration((_,config) => config.AddInMemoryCollection(new Dictionary<string,string?> {
+                ["BILLING_MODE"]="razorpay_test", ["RZP_KEY_ID"]="rzp_test_fixture",
+                ["RZP_KEY_SECRET"]="fixture", ["RZP_WEBHOOK_SECRET"]="test-only", ["RZP_PLAN_ID"]="plan_fixture"
+            }))
             .UseContentRoot(Path.GetFullPath("../../../../../src/Api", AppContext.BaseDirectory))
             .ConfigureServices(s => s.AddDbContext<Store>(o => o.UseSqlite(connection))));
         using var scope = host.Services.CreateScope();
@@ -67,5 +74,47 @@ public class ApiTests : IDisposable
         Assert.Equal(HttpStatusCode.Forbidden,(await client.GetAsync("/api/v1/admin/metrics?start=2026-01-01&end=2026-01-31")).StatusCode);
         (await client.PostAsync("/api/v1/logout",null)).EnsureSuccessStatusCode();
         Assert.False((await Session(client)).GetProperty("signed").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SignedEventsAreIdempotent(bool monthly)
+    {
+        using var client = host.CreateClient();
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Store>();
+        var order = new Purchase { Plan = monthly ? "monthly" : "weekly", Owner = "account",
+            Provider = monthly ? "sub_1" : "plink_1", Amount = monthly ? 4900 : 1900, ProviderPlan = "plan_fixture" };
+        db.Purchases.Add(order);
+        await db.SaveChangesAsync();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        async Task<HttpStatusCode> Send(int amount, string payment, int cycle, bool invalid = false)
+        {
+            var entity = new { id = order.Provider, reference_id = order.Id.ToString("N"),
+                status = monthly ? "active" : "paid", amount = order.Amount, amount_paid = order.Amount,
+                currency = "INR", notes = new { order_id = order.Id.ToString("N") }, plan_id = "plan_fixture",
+                current_start = now - 5, current_end = now + cycle * 1000, quantity = 1 };
+            var json = JsonSerializer.Serialize(new {
+                @event = monthly ? "subscription.charged" : "payment_link.paid",
+                payload = new { payment = new { entity = new { id = payment, amount, status = "captured", currency = "INR" } },
+                    subscription = new { entity }, payment_link = new { entity } }
+            });
+            var sig = Convert.ToHexString(HMACSHA256.HashData("test-only"u8, Encoding.UTF8.GetBytes(json)));
+            var body = new StringContent(json + (invalid ? " " : ""), Encoding.UTF8,"application/json");
+            body.Headers.Add("X-Razorpay-Signature",sig);
+            return (await client.PostAsync("/api/v1/webhooks/razorpay", body)).StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized,await Send(order.Amount,"pay_a",1,true));
+        Assert.Equal(HttpStatusCode.BadRequest,await Send(1,"pay_a",1));
+        Assert.Empty(await db.Allowances.ToListAsync());
+        Assert.Equal(HttpStatusCode.NoContent,await Send(order.Amount,"pay_a",1));
+        Assert.Equal(HttpStatusCode.NoContent,await Send(order.Amount,"pay_a",1));
+        Assert.Equal(HttpStatusCode.NoContent,await Send(order.Amount,"pay_b",1));
+        Assert.Single(await db.Notices.ToListAsync());
+        if (monthly) Assert.Equal(HttpStatusCode.NoContent,await Send(order.Amount,"pay_c",2));
+        var active = await db.Allowances.SingleAsync(a => a.Current);
+        Assert.Equal(monthly ? 10 : 1,active.Quota);
+        Assert.Equal(monthly ? 2 : 1,await db.Notices.CountAsync());
     }
 }

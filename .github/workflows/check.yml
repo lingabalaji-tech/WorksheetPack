@@ -30,7 +30,6 @@ jobs:
       - name: Relational API tests
         run: |
           dotnet new sln -n WorksheetPack --format sln
-          dotnet sln WorksheetPack.sln add src/Api/Api.csproj tests/Integration/Integration.csproj
           dotnet test tests/Integration -c Release
       - name: Exercise the API without SQL Server
         shell: bash
@@ -43,7 +42,7 @@ jobs:
           curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$base/health/live"
           curl -fsS --json '{"grade":4,"days":7,"difficulty":"Medium","table":7,"arithmetic":4,"fractions":2,"stories":2}' "$base/api/v1/exports/check" | jq -e '.total == 56 and .freeCopy.days == 1'
           test "$(curl -s -o /dev/null -w '%{http_code}' --json '{}' "$base/api/v1/exports/check")" = 400
-          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/api/v1/checkouts")" = 503
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/api/v1/checkouts")" = 401
       - run: npm install --ignore-scripts --no-fund
         working-directory: src/Web
       - run: npm run build

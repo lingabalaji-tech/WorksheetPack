@@ -1,3 +1,4 @@
+import { Account } from './account';
 import { Component, computed, signal } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 
@@ -33,7 +34,7 @@ function restore(): Recipe {
 }
 
 @Component({
-  selector: 'wp-studio', standalone: true, templateUrl: './studio.html'
+  selector: 'wp-studio', imports:[Account], standalone: true, templateUrl: './studio.html'
 })
 class Studio {
   readonly topics = topics;
@@ -42,6 +43,7 @@ class Studio {
   readonly count = computed(() => sum(this.recipe()));
   readonly total = computed(() => this.count() * this.recipe().days);
   readonly quote = signal<Quote | null>(null);
+  readonly checkoutEnabled = signal(false);
   readonly plans = signal<Plan[]>([]);
   readonly status = signal('');
   readonly storageWarning = signal(false);
@@ -49,7 +51,11 @@ class Studio {
 
   constructor() {
     fetch('/api/v1/plans').then(async response => {
-      if (response.ok) this.plans.set((await response.json()).plans);
+      if (response.ok) {
+        const data = await response.json();
+        this.plans.set(data.plans);
+        this.checkoutEnabled.set(data.checkoutEnabled === true);
+      }
     }).catch(() => this.plans.set([]));
   }
 

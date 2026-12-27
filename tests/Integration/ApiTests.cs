@@ -19,6 +19,9 @@ public class ApiTests : IDisposable
     public ApiTests()
     {
         connection.Open();
+        var sql = Environment.GetEnvironmentVariable("WP_TEST_LOCALDB") == "1";
+        var cs = @"Server=(localdb)\MSSQLLocalDB;Database=WpTest_" + Guid.NewGuid().ToString("N")
+            + ";Integrated Security=true;TrustServerCertificate=true";
         host = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b
             .UseEnvironment("Testing")
             .ConfigureAppConfiguration((_,config) => config.AddInMemoryCollection(new Dictionary<string,string?> {
@@ -26,7 +29,10 @@ public class ApiTests : IDisposable
                 ["RZP_KEY_SECRET"]="fixture", ["RZP_WEBHOOK_SECRET"]="test-only", ["RZP_PLAN_ID"]="plan_fixture"
             }))
             .UseContentRoot(Path.GetFullPath("../../../../../src/Api", AppContext.BaseDirectory))
-            .ConfigureServices(s => s.AddDbContext<Store>(o => o.UseSqlite(connection))));
+            .ConfigureServices(s => s.AddDbContext<Store>(o =>
+            {
+                if (sql) o.UseSqlServer(cs); else o.UseSqlite(connection);
+            })));
         using var scope = host.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<Store>().Database.EnsureCreated();
     }
@@ -116,5 +122,46 @@ public class ApiTests : IDisposable
         var active = await db.Allowances.SingleAsync(a => a.Current);
         Assert.Equal(monthly ? 10 : 1,active.Quota);
         Assert.Equal(monthly ? 2 : 1,await db.Notices.CountAsync());
+    }
+
+    [Fact]
+    public async Task LastCreditAndNotificationOwnership()
+    {
+        using var client = host.CreateClient();
+        await Session(client);
+        var credentials = new Credentials("paid@example.invalid","Fixture-Password-123!");
+        (await client.PostAsJsonAsync("/api/v1/register",credentials)).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/v1/login",credentials)).EnsureSuccessStatusCode();
+        await Session(client);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Store>();
+        var owner = (await db.Users.SingleAsync()).Id;
+        var purchase = new Purchase { Owner = owner, Plan = "weekly", Amount = 1900, Open = false, Status = "paid" };
+        var notice = new Notice {Owner = owner, Message = "Test activation"};
+        db.Add(purchase);
+        db.Add(notice);
+        db.Add(new Allowance {Owner = owner, Id = "pay_fixture", OrderId = purchase.Id, Quota = 1});
+        await db.SaveChangesAsync();
+        var request = new ExportRequest(new Recipe(4,7,"Medium",7,0,4,2,0,0,2), 1, "weekly");
+        const string path = "/api/v1/exports";
+        var requests = new[] {request, request with {Seed=2}};
+        var responses = db.Database.IsSqlServer()
+            ? await Task.WhenAll(requests.Select(r => client.PostAsJsonAsync(path, r)))
+            : new[] {await client.PostAsJsonAsync(path,requests[0]),await client.PostAsJsonAsync(path,requests[1])};
+        Assert.Single(responses.Where(r => r.IsSuccessStatusCode));
+        Assert.Contains(responses, r => (int)r.StatusCode is 402 or 409);
+        var winner = Array.FindIndex(responses, r=>r.IsSuccessStatusCode);
+        var id = (await responses[winner].Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(56,(await client.GetFromJsonAsync<Question[][]>($"{path}/{id}/document"))!.Sum(d=>d.Length));
+        (await client.PostAsJsonAsync(path,requests[winner])).EnsureSuccessStatusCode();
+        Assert.Equal(1, await db.Downloads.CountAsync());
+        var after = await Session(client);
+        Assert.Equal(0,after.GetProperty("weekly").GetInt32());
+        var read = $"/api/v1/notifications/{notice.Id}/read";
+        using var other = host.CreateClient();
+        await Session(other);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await other.PostAsync(read,null)).StatusCode);
+        (await client.PostAsync(read,null)).EnsureSuccessStatusCode();
+        Assert.True((await Session(client)).GetProperty("notices")[0].GetProperty("read").GetBoolean());
     }
 }

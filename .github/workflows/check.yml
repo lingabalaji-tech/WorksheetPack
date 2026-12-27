@@ -47,3 +47,23 @@ jobs:
         working-directory: src/Web
       - run: npm run build
         working-directory: src/Web
+
+  sql-server:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    env:
+      WP_TEST_LOCALDB: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run the relational suite with SQL Server LocalDB
+        shell: pwsh
+        run: |
+          SqlLocalDB.exe start MSSQLLocalDB
+          if ($LASTEXITCODE -ne 0) { throw "LocalDB unavailable" }
+          dotnet new sln -n WorksheetPack --format sln
+          dotnet test tests/Integration -c Release

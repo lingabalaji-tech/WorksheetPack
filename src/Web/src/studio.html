@@ -60,6 +60,8 @@
   @for (plan of plans(); track plan.code) {
     <p>{{ plan.code }} · ₹{{ plan.amountPaise / 100 }} · {{ plan.quota }} {{ plan.period === 'ist-day' ? 'day per date' : plan.period === 'once' ? 'workbook once' : 'workbooks per month' }}</p>
   } @empty {<p>Plan catalog unavailable</p>}
-  <small>Builder preview · Checkout disabled</small>
+  <small>{{ checkoutEnabled() ? 'Razorpay Test Mode' : 'Checkout disabled' }}</small>
+  <a href="#account">Open workbooks &amp; account ↓</a>
 </aside></main>
+<wp-account id="account" [recipe]="recipe()" [enabled]="checkoutEnabled()"></wp-account>
 <button class="primary" id="bar" (click)="scrollPack.scrollIntoView()">Your pack · {{ total() }} questions</button>

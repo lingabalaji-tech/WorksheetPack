@@ -1,0 +1,90 @@
+<section class="account">
+  <div class="row"><h2>Workbooks &amp; account</h2><button (click)="reload()">Refresh status</button></div>
+  <p role="status">{{message()}}</p>
+  @if(session(); as me){
+    <fieldset [disabled]="pending()">
+      <p>{{me.signed ? 'Signed in' : 'Guest'}} · {{me.free?'Free copy available':'Free day used'}} · Weekly {{me.weekly}} · Plus {{me.monthly}}</p>
+      @if(me.expires){<p>Plus through {{me.expires*1000 | date:'medium':'+0530'}} IST</p>}
+      <p>Unlocking counts even if you cancel printing. Repeats with the same settings and seed are free. The free copy is limited to 10 questions on day one.</p>
+      <div class="actions">
+        <button (click)="download('free')">Unlock free copy</button>
+        @if(me.signed){
+          <button (click)="download(me.monthly?'monthly':'weekly')">
+            {{me.monthly?'Use one Plus credit':me.weekly?'Use one Weekly credit':'Reopen full workbook'}}
+          </button>
+        }
+        <button (click)="seed.set(fresh());document.set([])">Shuffle</button>
+      </div>
+      @if(!me.signed){
+        <details><summary>Adult sign-in</summary>
+          <p>Only an adult should register. Guest credits remain separate. Keep learner details out of the account.</p>
+          @if(mfa()){
+            <label>Authenticator code <input [(ngModel)]="code" autocomplete="one-time-code"></label>
+            <button (click)="auth('mfa')">Verify</button>
+          } @else {
+            <label>Email <input type="email" autocomplete="username" [(ngModel)]="email"></label>
+            <label>Password <input type="password" autocomplete="current-password" [(ngModel)]="password"></label>
+            <small>At least 12 characters with upper and lower case, a number and a symbol.</small>
+            <div class="actions"><button (click)="auth('login')">Sign in</button>
+              <button (click)="auth('register')">Register</button></div>
+          }
+        </details>
+      } @else {
+        @if(enabled()){
+          <details><summary>Razorpay Test Mode</summary>
+            <p>No real charges. Use test details only on Razorpay. Return here and refresh status after checkout.</p>
+            <div class="actions">
+              <button (click)="checkout('weekly')">Weekly · ₹19 once</button>
+              <button (click)="checkout('monthly')">Plus · ₹49 monthly for up to 12 cycles</button>
+            </div>
+            @if(link()){<a [href]="link()" target="_blank" rel="noopener noreferrer">Open secure test checkout ↗</a>}
+          </details>
+        }
+        <details><summary>Plan history</summary>
+          @for(order of me.orders;track order.id){
+            <p>{{order.created*1000 | date:'mediumDate':'+0530'}} · {{order.plan}} ₹{{order.amount/100}} · {{order.status}}</p>
+            @if(order.status==='active' && enabled()){
+              <details><summary>Stop monthly renewal</summary>
+                <p>Keep access until the current cycle ends.</p>
+                <button (click)="update('subscriptions/'+order.id+'/cancel')">Confirm cancellation</button>
+              </details>
+            }
+          } @empty {<p>No purchases yet.</p>}
+        </details>
+        <details><summary>Notifications</summary>
+          @for(n of me.notices;track n.id){
+            <p>{{n.message}} @if(!n.read){<button (click)="update('notifications/'+n.id+'/read')">Mark read</button>}</p>
+          } @empty {<p>No updates yet.</p>}
+        </details>
+        @if(me.admin){
+          <details><summary>Admin · Test activity</summary>
+            <label>From (IST) <input type="date" #start></label><label>Through (IST) <input type="date" #end></label>
+            <button (click)="report(start.value,end.value)">View activity</button>
+            @if(metrics();as m){
+              <p>{{m.starters}} checkout starters · {{m.buyers}} buyers · {{m.exporters}} exporters</p>
+              @for(row of m.checkouts;track $index){<p>{{row.plan}} · {{row.status}} · {{row.count}}</p>}
+              @for(row of m.exports;track row.plan){<p>{{row.plan}} · {{row.count}} exports</p>}
+            }
+          </details>
+        }
+        <button (click)="auth('logout')">Sign out</button>
+      }
+    </fieldset>
+  }
+  @if(document().length){
+    <div class="actions"><label><input type="checkbox" [(ngModel)]="keys"> Include answers</label>
+      <button (click)="print()">Print or save PDF</button></div>
+  }
+</section>
+@if(document().length){
+  <section class="pages">
+    @for(answers of (keys ? [false,true] : [false]); track answers){
+      @for(day of document(); track $index){
+        <div class="sheet">
+          <h2>WorksheetPack · Day {{$index+1}} {{answers?' · Answers':''}}</h2>
+          <ol>@for(q of day; track $index){<li>{{q.prompt}} = {{answers?q.answer:'________'}}</li>}</ol>
+        </div>
+      }
+    }
+  </section>
+}

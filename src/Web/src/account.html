@@ -10,7 +10,7 @@
       }
       <button (click)="seed.set(fresh())">Shuffle</button>
     </div>
-    @for(item of page();track $index){
+    @for(item of page();track item){
       <label>{{item.prompt}}<input type="number" [(ngModel)]="answers[$index]" inputmode="numeric"></label>
       @if(answers[$index]!=null){<span role="status">{{+answers[$index]===item.answer?'Correct!':'Try again'}}</span>}
     }

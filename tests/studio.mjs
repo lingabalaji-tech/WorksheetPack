@@ -22,6 +22,8 @@ try {
     await fields.first().fill('9999');
     await page.getByText('Try again',{exact:true}).waitFor({timeout:8000});
     await click('Day 2');
+    await page.getByText('Try again',{exact:true}).waitFor({state:'hidden',timeout:5000});
+    await page.waitForFunction(()=>document.querySelector('input[type=number]')?.value==='',null,{timeout:5000});
     assert.equal(await fields.first().inputValue(),'');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     assert.deepEqual(errors,[]);

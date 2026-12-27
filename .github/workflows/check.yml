@@ -30,7 +30,8 @@ jobs:
       - name: Relational API tests
         run: |
           dotnet new sln -n WorksheetPack --format sln
-          dotnet test tests/Integration -c Release
+          WP_PARITY_OUTPUT="$RUNNER_TEMP/fixtures.json" dotnet test tests/Integration -c Release
+          node tests/parity.mjs "$RUNNER_TEMP/fixtures.json"
       - name: Exercise the API without SQL Server
         shell: bash
         run: |

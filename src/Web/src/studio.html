@@ -63,5 +63,5 @@
   <small>{{ checkoutEnabled() ? 'Razorpay Test Mode' : 'Checkout disabled' }}</small>
   <a href="#account">Open workbooks &amp; account ↓</a>
 </aside></main>
-<wp-account id="account" [recipe]="recipe()" [enabled]="checkoutEnabled()"></wp-account>
+<wp-account id="account" [recipe]="recipe()" (opened)="change($event)" [enabled]="checkoutEnabled()"></wp-account>
 <button class="primary" id="bar" (click)="scrollPack.scrollIntoView()">Your pack · {{ total() }} questions</button>

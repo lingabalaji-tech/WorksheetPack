@@ -211,4 +211,19 @@ public class ApiTests : IDisposable
         Assert.True((await Session(client)).GetProperty("admin").GetBoolean());
         (await client.GetAsync("/api/v1/admin/metrics?start=2026-01-01&end=2026-01-31")).EnsureSuccessStatusCode();
     }
+
+    [Fact]
+    public void SharedGeneratorFixtures()
+    {
+        var cases = from level in new[] { "Easy", "Medium", "Hard" }
+                    from seed in new uint[] {0, 1, 12345678, uint.MaxValue}
+                    from grade in new[] {2, 3, 4, 5}
+                    let recipe = new Recipe(grade,7,level,7,2,4,2,3,2,2)
+                    select new { recipe, seed, expected = Exports.Generate(recipe,seed) };
+        var data = cases.ToArray();
+        Assert.All(data, x=>Assert.Equal(105,x.expected.Sum(day=>day.Length)));
+        var file = Environment.GetEnvironmentVariable("WP_PARITY_OUTPUT");
+        if (!string.IsNullOrEmpty(file))
+            File.WriteAllText(file,JsonSerializer.Serialize(data,JsonSerializerOptions.Web));
+    }
 }

@@ -1,6 +1,28 @@
 <section class="account">
   <div class="row"><h2>Workbooks &amp; account</h2><button (click)="reload()">Refresh status</button></div>
   <p role="status">{{message()}}</p>
+  <details>
+    <summary>Practise online · {{page().length}} questions today</summary>
+    <p>Answers stay in this browser. No credits needed.</p>
+    <div class="actions">
+      @for(items of practice();track $index){
+        <button [disabled]="day()===$index" (click)="selectDay($index)">Day {{$index+1}}</button>
+      }
+      <button (click)="seed.set(fresh())">Shuffle</button>
+    </div>
+    @for(item of page();track $index){
+      <label>{{item.prompt}}<input type="number" [(ngModel)]="answers[$index]" inputmode="numeric"></label>
+      @if(answers[$index]!=null){<span role="status">{{+answers[$index]===item.answer?'Correct!':'Try again'}}</span>}
+    }
+  </details>
+  <details><summary>Saved on this device · {{saves().length}} of {{available()}}</summary>
+    <button [disabled]="saves().length>=available() || !page().length" (click)="save()">Save this pack</button>
+    @for(pack of saves(); track $index){
+      <div class="actions">Class {{pack.recipe.grade}} · {{pack.recipe.days}} days · {{pack.recipe.difficulty}}
+        <button (click)="open($index)">Open</button><button (click)="remove($index)">Remove</button>
+      </div>
+    }
+  </details>
   @if(recovery().length){
     <h3>Save these single-use recovery codes privately before signing in again</h3>
     @for(item of recovery();track item){<code>{{item}} </code>}
@@ -92,16 +114,22 @@
     </fieldset>
   }
   @if(document().length){
+    @if(!standard){
+      <label>Workbook title (kept on device)<input type="text" maxlength="40" [(ngModel)]="customTitle"></label>
+      @if(available()===10){
+        <label><input type="checkbox" [(ngModel)]="teacher"> Print answers separately</label>
+      }
+    }
     <div class="actions"><label><input type="checkbox" [(ngModel)]="keys"> Include answers</label>
       <button (click)="print()">Print or save PDF</button></div>
   }
 </section>
 @if(document().length){
   <section class="pages">
-    @for(answers of (keys ? [false,true] : [false]); track answers){
+    @for(answers of (teacher && available()===10 ? [true] : keys ? [false,true] : [false]); track answers){
       @for(day of document(); track $index){
         <div class="sheet">
-          <h2>WorksheetPack · Day {{$index+1}} {{answers?' · Answers':''}}</h2>
+          <h2>{{standard || !customTitle ? "WorksheetPack" : customTitle}} · Day {{$index+1}} {{answers?' · Answers':''}}</h2>
           <ol>@for(q of day; track $index){<li>{{q.prompt}} = {{answers?q.answer:'________'}}</li>}</ol>
         </div>
       }

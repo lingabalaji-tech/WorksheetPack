@@ -2,7 +2,7 @@
 
 [Specification](specs/WorksheetPack.md) · [Scenarios](specs/acceptance.feature) · [Cost gates](specs/AWS.md) · [Builds](https://github.com/lingabalaji-tech/WorksheetPack/actions)
 
-This development build includes a mixed maths builder, Class 2–5 exercises, guest and adult access, server-authorized printable pages, an account inbox and an MFA-protected usage report. Billing accepts Razorpay Test Mode only. No live payments or AWS resources are configured.
+This development build includes a mixed maths builder, on-device practice and saved packs, Class 2–5 exercises, guest and adult access, server-authorized printable pages, an account inbox and an MFA-protected usage report. Billing accepts Razorpay Test Mode only. No live payments or AWS resources are configured.
 
 ## Windows checkout
 
@@ -37,4 +37,4 @@ After a test payment, refresh status. Verify one entitlement and inbox event aga
 
 ## Release gaps
 
-This is not a live release. Outstanding work includes real provider sandbox evidence, automatic reconciliation and refund handling, versioned schema upgrades, verified email and recovery operations, optional email delivery, full pilot generator parity and saved-pack migration, teacher-specific output, broader admin reports, browser and print validation, dependency locks, monitoring, restore drills and explicit cost and merchant approval. The older pilot references in the spec refer to the original local workspace.
+This is not a live release. Outstanding work includes real provider sandbox evidence, automatic reconciliation and refund handling, versioned schema upgrades, verified email and recovery operations, optional email delivery, full pilot generator parity and saved-pack migration, server-side teacher booklet enforcement, broader admin reports, browser and print validation, dependency locks, monitoring, restore drills and explicit cost and merchant approval. The older pilot references in the spec refer to the original local workspace.

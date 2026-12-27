@@ -1,8 +1,8 @@
-import { Component, input, signal } from '@angular/core';
+import { practice, Recipe, Question } from './practice';
+import { Component, input, signal, computed, output, effect } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DatePipe } from '@angular/common';
 
-type Question = {prompt:string;answer:number};
 type Session = {
   mfaEnabled:boolean; accountId:string; token:string; signed:boolean; admin:boolean; free:boolean; monthly:number; weekly:number; expires:number;
   notices:{id:string;message:string;read:boolean}[];
@@ -15,7 +15,34 @@ type Metrics = { buyers:number; starters:number; exporters:number;
   selector:'wp-account', standalone:true, imports:[FormsModule,DatePipe], templateUrl:'./account.html'
 })
 export class Account {
-  recipe = input.required<unknown>();
+  recipe = input.required<Recipe>();
+  opened = output<Recipe>();
+  day = signal(0);
+  practice = computed(()=>practice(this.recipe(),this.seed()));
+  page = computed(()=>this.practice()[this.day()] ?? []);
+  answers:Record<number,number>={};
+  customTitle='';
+  standard=true;
+  teacher=false;
+  saves = signal<{recipe:Recipe;seed:number}[]>([]);
+  private readonly savedKey='wp.library.v1';
+  available(){return (this.session()?.expires??0)>Date.now()/1000?10:1;}
+  save(){
+    if(this.saves().length>=this.available())return;
+    this.persist([...this.saves(),{recipe:this.recipe(),seed:this.seed()}]);
+  }
+  persist(next:{recipe:Recipe;seed:number}[]){
+    try {localStorage.setItem(this.savedKey,JSON.stringify(next));this.saves.set(next);}
+    catch {this.message.set('Unable to save on this device.');}
+  }
+  remove(index:number){this.persist(this.saves().filter((_,i)=>i!==index));}
+  open(index:number){
+    const pack=this.saves()[index];
+    this.seed.set(pack.seed);
+    try {localStorage.setItem('wp.seed.v1',String(pack.seed));} catch {}
+    this.opened.emit(pack.recipe);
+  }
+  selectDay(index:number){this.day.set(index);this.answers={};}
   enabled = input(false);
   session = signal<Session|null>(null);
   metrics = signal<Metrics|null>(null);
@@ -48,7 +75,20 @@ export class Account {
   }
   seed = signal(this.readSeed());
 
-  constructor(){ void this.run(() => this.refresh()); }
+  constructor(){
+    try {
+      const saved=JSON.parse(localStorage.getItem(this.savedKey)??'[]');
+      if(Array.isArray(saved))this.saves.set(saved.slice(0,10).filter(x=>
+        x?.recipe && Number.isInteger(x.seed) && [1,3,5,7].includes(x.recipe.days) &&
+        [2,3,4,5].includes(x.recipe.grade) && Number.isInteger(x.recipe.table) && x.recipe.table>=1 && x.recipe.table<=12 &&
+        ['Easy','Medium','Hard'].includes(x.recipe.difficulty) &&
+        ['mental','arithmetic','fractions','money','stories','time'].every(k=>
+          Number.isInteger(x.recipe[k]) && x.recipe[k]>=0 && x.recipe[k]<=20) &&
+        practice(x.recipe,x.seed)[0].length<=20));
+    } catch {}
+    effect(()=>{this.recipe();this.seed();this.selectDay(0);this.document.set([]);});
+    void this.run(()=>this.refresh());
+  }
 
   readSeed(){
     try {
@@ -130,6 +170,8 @@ export class Account {
     void this.run(async()=>{
       this.document.set([]);
       const result = await this.request<{id:string;repeat:boolean}>('exports',{recipe:this.recipe(),seed:this.seed(),tier});
+      this.standard=tier==='free';
+      this.teacher=false;
       this.document.set(await this.request<Question[][]>('exports/'+result.id+'/document'));
       this.message.set(result.repeat?'Already unlocked. No additional credit used.':'Workbook unlocked. Use Print to save a PDF.');
       await this.refresh();

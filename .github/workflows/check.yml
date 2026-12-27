@@ -1,0 +1,36 @@
+name: Build and test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: dotnet run --project tests -c Release
+      - run: dotnet build src/Api -c Release
+      - name: Exercise the API without SQL Server
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet src/Api/bin/Release/net10.0/Api.dll --urls http://127.0.0.1:5080 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          base=http://127.0.0.1:5080
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$base/health/live"
+          curl -fsS --json '{"grade":4,"days":7,"difficulty":"Medium","table":7,"arithmetic":4,"fractions":2,"stories":2}' "$base/api/v1/exports/check" | jq -e '.total == 56 and .freeCopy.days == 1'
+          test "$(curl -s -o /dev/null -w '%{http_code}' --json '{}' "$base/api/v1/exports/check")" = 400
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/api/v1/checkouts")" = 503
+      - run: npm install --ignore-scripts --no-fund
+        working-directory: src/Web
+      - run: npm run build
+        working-directory: src/Web

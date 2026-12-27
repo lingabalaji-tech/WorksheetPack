@@ -1,6 +1,11 @@
 <section class="account">
   <div class="row"><h2>Workbooks &amp; account</h2><button (click)="reload()">Refresh status</button></div>
   <p role="status">{{message()}}</p>
+  @if(recovery().length){
+    <h3>Save these single-use recovery codes privately before signing in again</h3>
+    @for(item of recovery();track item){<code>{{item}} </code>}
+    <button (click)="recovery.set([])">Saved, hide codes</button>
+  }
   @if(session(); as me){
     <fieldset [disabled]="pending()">
       <p>{{me.signed ? 'Signed in' : 'Guest'}} · {{me.free?'Free copy available':'Free day used'}} · Weekly {{me.weekly}} · Plus {{me.monthly}}</p>
@@ -21,6 +26,7 @@
           @if(mfa()){
             <label>Authenticator code <input [(ngModel)]="code" autocomplete="one-time-code"></label>
             <button (click)="auth('mfa')">Verify</button>
+            <button (click)="auth('recovery')">Use recovery code</button>
           } @else {
             <label>Email <input type="email" autocomplete="username" [(ngModel)]="email"></label>
             <label>Password <input type="password" autocomplete="current-password" [(ngModel)]="password"></label>
@@ -67,6 +73,20 @@
             }
           </details>
         }
+        <details><summary>Account security</summary>
+          <small style="overflow-wrap:anywhere">Account ID · {{me.accountId}}</small>
+          @if(!me.mfaEnabled){
+            @if(!enrollment()){
+              <label>Confirm password<input type="password" autocomplete="current-password" [(ngModel)]="password"></label>
+              <button (click)="enroll(false)">Set up authenticator</button>
+            } @else {
+              <p>Enter this private key in your authenticator app. Keep it secret.</p>
+              <code style="overflow-wrap:anywhere">{{enrollment()}}</code>
+              <label>Authenticator code<input autocomplete="one-time-code" [(ngModel)]="code"></label>
+              <button (click)="enroll(true)">Enable and sign out</button>
+            }
+          } @else {<p>Authenticator enabled</p>}
+        </details>
         <button (click)="auth('logout')">Sign out</button>
       }
     </fieldset>

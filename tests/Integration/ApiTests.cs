@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using System.Security.Cryptography;
 using System.Text;
@@ -148,7 +149,7 @@ public class ApiTests : IDisposable
         var responses = db.Database.IsSqlServer()
             ? await Task.WhenAll(requests.Select(r => client.PostAsJsonAsync(path, r)))
             : new[] {await client.PostAsJsonAsync(path,requests[0]),await client.PostAsJsonAsync(path,requests[1])};
-        Assert.Single(responses.Where(r => r.IsSuccessStatusCode));
+        Assert.Single(responses, r => r.IsSuccessStatusCode);
         Assert.Contains(responses, r => (int)r.StatusCode is 402 or 409);
         var winner = Array.FindIndex(responses, r=>r.IsSuccessStatusCode);
         var id = (await responses[winner].Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -163,5 +164,51 @@ public class ApiTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized,(await other.PostAsync(read,null)).StatusCode);
         (await client.PostAsync(read,null)).EnsureSuccessStatusCode();
         Assert.True((await Session(client)).GetProperty("notices")[0].GetProperty("read").GetBoolean());
+    }
+
+    [Fact]
+    public async Task AdminRequiresRoleAndAuthenticator()
+    {
+        using var client = host.CreateClient();
+        await Session(client);
+        var credentials = new Credentials("admin@example.invalid","Fixture-Password-123!");
+        (await client.PostAsJsonAsync("/api/v1/register",credentials)).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/v1/login",credentials)).EnsureSuccessStatusCode();
+        await Session(client);
+        (await client.PostAsJsonAsync("/api/v1/authenticator/start",new { credentials.Password })).EnsureSuccessStatusCode();
+        await Session(client);
+        using var scope = host.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+        var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+        var user = (await users.FindByEmailAsync(credentials.Email))!;
+        // Generate the six-digit TOTP from the test account's enrollment key.
+        var key = await users.GetAuthenticatorKeyAsync(user);
+        string CurrentCode()
+        {
+            var bytes = new List<byte>();
+            int bits = 0, buffer = 0;
+            foreach (var ch in key!.ToUpperInvariant())
+            {
+                buffer = (buffer << 5) | "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".IndexOf(ch);
+                bits += 5;
+                if (bits >= 8) { bits -= 8; bytes.Add((byte)(buffer >> bits)); }
+            }
+            var step = System.Net.IPAddress.HostToNetworkOrder(DateTimeOffset.UtcNow.ToUnixTimeSeconds()/30);
+            var hash = HMACSHA1.HashData(bytes.ToArray(),BitConverter.GetBytes(step));
+            var value = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(hash.AsSpan(hash[^1] & 15));
+            return ((value & int.MaxValue) % 1000000).ToString("D6");
+        }
+        var response = await client.PostAsJsonAsync("/api/v1/authenticator/enable",new MfaInput(CurrentCode()));
+        response.EnsureSuccessStatusCode();
+        await Session(client);
+        Assert.True((await roles.CreateAsync(new IdentityRole("Administrator"))).Succeeded);
+        using var second = host.Services.CreateScope();
+        var fresh = second.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+        Assert.True((await fresh.AddToRoleAsync((await fresh.FindByIdAsync(user.Id))!, "Administrator")).Succeeded);
+        var login = await client.PostAsJsonAsync("/api/v1/login",credentials);
+        Assert.True((await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("requiresMfa").GetBoolean());
+        (await client.PostAsJsonAsync("/api/v1/mfa",new MfaInput(CurrentCode()))).EnsureSuccessStatusCode();
+        Assert.True((await Session(client)).GetProperty("admin").GetBoolean());
+        (await client.GetAsync("/api/v1/admin/metrics?start=2026-01-01&end=2026-01-31")).EnsureSuccessStatusCode();
     }
 }

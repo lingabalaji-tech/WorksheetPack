@@ -43,6 +43,25 @@ builder.Services.AddSingleton<Razorpay>();
 builder.Services.AddHttpClient("payments", client => client.Timeout = TimeSpan.FromSeconds(12))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 var app = builder.Build();
+if (args.Contains("--grant-admin"))
+{
+    using var scope = app.Services.CreateScope();
+    var services = scope.ServiceProvider;
+    var users = services.GetRequiredService<UserManager<IdentityUser>>();
+    var roles = services.GetRequiredService<RoleManager<IdentityRole>>();
+    var id = builder.Configuration["grant-admin"];
+    if (!Guid.TryParse(id, out _)) throw new InvalidOperationException("Expected an exact account ID.");
+    var user = await users.FindByIdAsync(id);
+    if (user == null || !user.TwoFactorEnabled) throw new InvalidOperationException("An enrolled account is required.");
+    const string role = "Administrator";
+    if (!await roles.RoleExistsAsync(role) && !(await roles.CreateAsync(new IdentityRole(role))).Succeeded)
+        throw new InvalidOperationException("Role creation failed.");
+    if (!await users.IsInRoleAsync(user,role) && !(await users.AddToRoleAsync(user,role)).Succeeded)
+        throw new InvalidOperationException("Role assignment failed.");
+    await users.UpdateSecurityStampAsync(user);
+    Console.WriteLine("Administrator assigned. Sign in again with MFA.");
+    return;
+}
 if (args.Contains("--schema"))
 {
     using var scope = app.Services.CreateScope();

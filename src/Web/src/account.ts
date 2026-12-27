@@ -4,7 +4,7 @@ import { DatePipe } from '@angular/common';
 
 type Question = {prompt:string;answer:number};
 type Session = {
-  token:string; signed:boolean; admin:boolean; free:boolean; monthly:number; weekly:number; expires:number;
+  mfaEnabled:boolean; accountId:string; token:string; signed:boolean; admin:boolean; free:boolean; monthly:number; weekly:number; expires:number;
   notices:{id:string;message:string;read:boolean}[];
   orders:{id:string;plan:string;status:string;amount:number;created:number}[];
 };
@@ -28,6 +28,24 @@ export class Account {
   email = '';
   password = '';
   code = '';
+  enrollment = signal('');
+  recovery = signal<string[]>([]);
+
+  enroll(confirm:boolean){
+    void this.run(async()=>{
+      const password = this.password;
+      this.password = '';
+      if(!confirm) {
+        this.enrollment.set((await this.request<{key:string}>('authenticator/start',{password})).key);
+      } else {
+        const info = await this.request<{codes:string[]}>('authenticator/enable',{code:this.code});
+        this.enrollment.set('');
+        this.recovery.set(info.codes);
+        this.code = '';
+      }
+      await this.refresh();
+    });
+  }
   seed = signal(this.readSeed());
 
   constructor(){ void this.run(() => this.refresh()); }
@@ -77,10 +95,10 @@ export class Account {
   }
   reload(){void this.run(()=>this.refresh());}
 
-  auth(path:'login'|'logout'|'register'|'mfa'){
+  auth(path:'login'|'logout'|'register'|'mfa'|'recovery'){
     void this.run(async()=>{
-      const body = path==='logout'?{}:path==='mfa'?{code:this.code}:{email:this.email,password:this.password};
-      this.password=''; this.code='';
+      const body = path==='logout'?{}:(path==='mfa'||path==='recovery')?{code:this.code}:{email:this.email,password:this.password};
+      this.password=''; this.code=''; this.enrollment.set(''); this.recovery.set([]);
       const result = await this.request<{requiresMfa?:boolean}|undefined>(path,body);
       this.mfa.set(!!result?.requiresMfa);
       this.document.set([]); this.link.set(''); this.metrics.set(null);

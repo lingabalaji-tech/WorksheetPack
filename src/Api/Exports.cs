@@ -86,6 +86,15 @@ public static class Exports
             try
             {
                 await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+                if (db.Database.IsSqlServer())
+                {
+                    var resource = "worksheet-export:" + owner;
+                    await db.Database.ExecuteSqlInterpolatedAsync($@"
+                        DECLARE @result int;
+                        EXEC @result = sys.sp_getapplock @Resource={resource},
+                            @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=5000;
+                        IF @result < 0 THROW 51001, 'Export busy', 1;");
+                }
                 var prior = await db.Downloads.SingleOrDefaultAsync(d => d.Owner == owner && d.Fingerprint == fingerprint);
                 if (prior != null) return Results.Ok(new { prior.Id, repeat = true });
                 string slot = DaySlot(now);
@@ -115,8 +124,11 @@ public static class Exports
                 await tx.CommitAsync();
                 return Results.Ok(new { row.Id, repeat = false });
             }
-            catch (DbUpdateException) { return Results.Conflict(); }
-            catch (SqlException ex) when (ex.Number == 1205) { return Results.Conflict(); }
+            catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 or 1205 })
+            { return Results.Conflict(); }
+            catch (InvalidOperationException ex) when (ex.InnerException is SqlException { Number: 1205 })
+            { return Results.Conflict(); }
+            catch (SqlException ex) when (ex.Number is 1205 or 51001) { return Results.Conflict(); }
         });
         app.MapGet("/api/v1/exports/{id:guid}/document", async Task<IResult> (Guid id, Store db, HttpContext ctx) =>
         {

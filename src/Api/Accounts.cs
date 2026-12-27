@@ -36,12 +36,15 @@ public static class Accounts
         {
             var owner = c.PrincipalId();
             var now = clock.GetUtcNow().ToUnixTimeSeconds();
+            var account = c.User.Identity?.IsAuthenticated == true ? await db.Users.FindAsync(owner) : null;
             var credits = await db.Allowances.Where(a => a.Owner == owner && a.Current && (a.End == 0 || a.End > now))
                 .Select(a => new { a.End, Left = a.Quota - db.Downloads.Count(d => d.Payment == a.Id) }).ToListAsync();
             var day = Exports.DaySlot(now);
             return new {
                 signed = c.User.Identity?.IsAuthenticated == true,
                 admin = c.User.IsInRole("Administrator") && c.User.HasClaim("amr", "mfa"),
+                mfaEnabled = account?.TwoFactorEnabled == true,
+                accountId = account?.Id,
                 token = csrf.GetAndStoreTokens(c).RequestToken,
                 free = !await db.Downloads.AnyAsync(d => d.Owner == owner && d.Slot == day),
                 weekly = credits.Where(a => a.End == 0).Sum(a => a.Left),
@@ -77,6 +80,39 @@ public static class Accounts
         routes.MapPost("/mfa", async Task<IResult> (MfaInput input, SignInManager<IdentityUser> manager) =>
             (await manager.TwoFactorAuthenticatorSignInAsync(input.Code, false, false)).Succeeded
                 ? Results.NoContent() : Results.Unauthorized()).RequireRateLimiting("login");
+        routes.MapPost("/authenticator/start", async Task<IResult> (PasswordInput input, HttpContext ctx,
+            SignInManager<IdentityUser> signIn) =>
+        {
+            var users = signIn.UserManager;
+            var user = await users.GetUserAsync(ctx.User);
+            if (user == null || user.TwoFactorEnabled || string.IsNullOrEmpty(input.Password) ||
+                !(await signIn.CheckPasswordSignInAsync(user, input.Password, true)).Succeeded)
+                return Results.StatusCode(403);
+            var result = await users.ResetAuthenticatorKeyAsync(user);
+            if (!result.Succeeded) return Results.Conflict();
+            await signIn.RefreshSignInAsync(user);
+            return Results.Ok(new { key = await users.GetAuthenticatorKeyAsync(user) });
+        }).RequireAuthorization().RequireRateLimiting("login");
+
+        routes.MapPost("/authenticator/enable", async Task<IResult> (MfaInput input, HttpContext ctx,
+            SignInManager<IdentityUser> signIn) =>
+        {
+            var users = signIn.UserManager;
+            var user = await users.GetUserAsync(ctx.User);
+            if (user == null || user.TwoFactorEnabled || string.IsNullOrEmpty(input.Code) ||
+                !await users.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, input.Code))
+                return Results.BadRequest();
+            if (!(await users.SetTwoFactorEnabledAsync(user, true)).Succeeded) return Results.Conflict();
+            var codes = await users.GenerateNewTwoFactorRecoveryCodesAsync(user, 8);
+            await signIn.SignOutAsync();
+            return Results.Ok(new { codes });
+        }).RequireAuthorization().RequireRateLimiting("login");
+        routes.MapPost("/recovery", async Task<IResult> (MfaInput input, SignInManager<IdentityUser> signIn) =>
+        {
+            if (string.IsNullOrEmpty(input.Code) || !(await signIn.TwoFactorRecoveryCodeSignInAsync(input.Code)).Succeeded)
+                return Results.Unauthorized();
+            return Results.NoContent();
+        }).RequireRateLimiting("login");
         routes.MapPost("/logout", async (SignInManager<IdentityUser> manager) => await manager.SignOutAsync());
         routes.MapPost("/notifications/{id:guid}/read", async Task<IResult> (Guid id, HttpContext c, Store db) =>
         {
@@ -112,3 +148,5 @@ public static class Accounts
     }
 }
 public record MfaInput(string Code);
+
+public record PasswordInput(string Password);

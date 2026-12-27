@@ -1,0 +1,65 @@
+<header><nav><strong><span>W</span> WorksheetPack</strong>
+  <label>Class <select #grade [value]="recipe().grade" (change)="change({grade:+grade.value})">
+    @for (n of [2,3,4,5]; track n) {<option [value]="n" [selected]="recipe().grade === n">{{ n }}</option>}
+  </select></label>
+</nav></header>
+<main>
+<section>
+  <h1>What shall we practise?</h1>
+  <p>Open a topic to change your daily mix.</p>
+  <article><details open>
+    <summary>✦ Maths <b>{{ count() }} per day</b></summary>
+    @for (topic of topics; track topic[0]) {
+      <details [open]="$first">
+        <summary>{{ topic[1] }} <b>{{ recipe()[topic[0]] }}</b></summary>
+        <div class="topic">
+          <p>{{ $first ? recipe().table + ' × 6 = ?' : topic[2] }}</p>
+          <div class="row">
+            @if ($first) {
+              <label>Table <select #table [value]="recipe().table" (change)="change({table:+table.value})">
+                @for (n of tables; track n) {<option [value]="n" [selected]="recipe().table === n">{{ n }}</option>}
+              </select></label>
+            } @else {<span>Per day</span>}
+            <div class="steps">
+              <button [disabled]="!recipe()[topic[0]]" [attr.aria-label]="'Remove one ' + topic[1]" (click)="adjust(topic[0],-1)">−</button>
+              {{ recipe()[topic[0]] }}
+              <button [disabled]="count() >= 20" [attr.aria-label]="'Add one ' + topic[1]" (click)="adjust(topic[0],1)">+</button>
+            </div>
+          </div>
+        </div>
+      </details>
+    }
+  </details></article>
+</section>
+<aside id="pack" #scrollPack>
+  <div class="row"><h2>Your pack</h2><button (click)="clear()">Clear</button></div>
+  <progress max="20" [value]="count()" aria-label="Questions per day"></progress>
+  <div aria-live="polite">{{ count() }} of 20 per day · {{ total() }} total</div>
+  @for (topic of topics; track topic[0]) {
+    @if (recipe()[topic[0]]) {
+      <div class="row">{{ topic[1] }} <b>{{ recipe()[topic[0]] }}</b></div>
+    }
+  }
+  <label class="row">Practice days<select #days [value]="recipe().days" (change)="change({days:+days.value})">
+    @for (n of [1,3,5,7]; track n) {<option [value]="n" [selected]="recipe().days === n">{{ n }}</option>}
+  </select></label>
+  <label class="row">Difficulty<select #level [value]="recipe().difficulty" (change)="change({difficulty:level.value})">
+    <option>Easy</option><option>Medium</option><option>Hard</option>
+  </select></label>
+  <button class="primary" [disabled]="!count() || busy()" (click)="review()">Review pack</button>
+  <div role="status">{{ status() }}</div>
+  @if (storageWarning()) {<p>Browser storage is off. This draft will be lost on refresh.</p>}
+  @if (quote(); as q) {
+    <h3>Free copy · Day 1</h3>
+    @for (topic of topics; track topic[0]) {
+      @if (q.freeCopy[topic[0]]) {<p>{{ topic[1] }} · {{ q.freeCopy[topic[0]] }}</p>}
+    }
+    <p>Full pack · {{ q.total }} questions</p>
+  }
+  <h3>Plans</h3>
+  @for (plan of plans(); track plan.code) {
+    <p>{{ plan.code }} · ₹{{ plan.amountPaise / 100 }} · {{ plan.quota }} {{ plan.period === 'ist-day' ? 'day per date' : plan.period === 'once' ? 'workbook once' : 'workbooks per month' }}</p>
+  } @empty {<p>Plan catalog unavailable</p>}
+  <small>Builder preview · Checkout disabled</small>
+</aside></main>
+<button class="primary" id="bar" (click)="scrollPack.scrollIntoView()">Your pack · {{ total() }} questions</button>

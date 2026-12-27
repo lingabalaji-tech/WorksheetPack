@@ -1,0 +1,11 @@
+**/node_modules/
+**/dist/
+**/.angular/
+**/bin/
+**/obj/
+.vs/
+.env*
+**/appsettings.Local.json
+*.sqlite*
+local-owner-key.txt
+*.user

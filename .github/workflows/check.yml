@@ -49,6 +49,19 @@ jobs:
       - run: npm run build
         working-directory: src/Web
 
+      - name: Browser checks at phone and desktop widths
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --ignore-scripts --no-save --no-fund playwright-core@1.57.0
+          mkdir -p wwwroot
+          cp -R src/Web/dist/studio/browser/. wwwroot/
+          dotnet src/Api/bin/Release/net10.0/Api.dll --urls http://127.0.0.1:5081 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:5081/health/live
+          CHROME_BIN="$(command -v google-chrome)" node tests/studio.mjs
+
   sql-server:
     runs-on: windows-2025
     timeout-minutes: 12
